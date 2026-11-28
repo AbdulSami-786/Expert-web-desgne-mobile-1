@@ -1,7 +1,9 @@
 // Desktop shell for the dashboard (Electron). It only opens the built web app (dist/index.html);
 // all data still lives in the Google Sheet / the app's own storage, exactly as in the browser.
 
-import { app, BrowserWindow, Menu, shell } from 'electron';
+import { app, BrowserWindow, Menu, shell, ipcMain } from 'electron';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,6 +34,7 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      preload: path.join(here, 'preload.cjs'),
     },
   });
 
@@ -62,6 +65,40 @@ function createWindow() {
 
   win.on('closed', () => { win = null; });
 }
+
+
+// Print one slip straight to the default printer, no dialog. The page sends the slip's HTML; it is
+// written to a temp file (so the logo, a local file, still loads), measured, and printed on paper as
+// wide as the receipt and as tall as the slip, which is what a thermal roll needs to cut after it.
+ipcMain.handle('ewd:print-silent', async (_e, { html, widthMm }) => {
+  const file = path.join(os.tmpdir(), `ewd-slip-${Date.now()}.html`);
+  let w = null;
+  try {
+    // The page's logo address points into the app folder; keep it working from the temp file.
+    fs.writeFileSync(file, html, 'utf8');
+    w = new BrowserWindow({
+      show: false, width: Math.round(widthMm * 3.8), height: 600,
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    await w.loadFile(file);
+    const heightPx = await w.webContents.executeJavaScript(
+      'Promise.all(Array.from(document.images).map(function (i) { return i.decode ? i.decode().catch(function () {}) : 0; }))'
+      + '.then(function () { return Math.ceil(document.documentElement.scrollHeight); })');
+    const heightMm = Math.max(40, Math.ceil((heightPx * 25.4) / 96) + 6);
+    await new Promise((resolve, reject) => {
+      w.webContents.print({
+        silent: true, printBackground: true, margins: { marginType: 'none' },
+        pageSize: { width: Math.round(widthMm * 1000), height: Math.round(heightMm * 1000) },
+      }, (ok, why) => (ok ? resolve() : reject(new Error(why || 'print failed'))));
+    });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  } finally {
+    if (w) w.destroy();
+    fs.rm(file, { force: true }, () => {});
+  }
+});
 
 app.on('second-instance', () => {
   if (win) {

@@ -490,22 +490,115 @@ export function printBill({ bill, lines, party, payments, settings, state, deliv
   const opts = { css: receiptCss(widthMm), width: 380 };
   const cut = '<div class="cut">&#9988; - - - - - - - - - - - - - - - -</div>';
   const slip = (h) => `<section class="slip">${h}${cut}</section>`;
+  const bare = (h) => `<section class="slip">${h}</section>`;
+  const many = separate && lines.length > 1;
 
-  const customerSlips = (separate && lines.length > 1)
-    ? lines.map((l, i) => slip(buildSlipHTML({
+  const customerHTML = many
+    ? lines.map((l, i) => buildSlipHTML({
         bill, lines: [l], party, payments: [], settings,
         state: { ...state, net: l.qty * l.price, paid: 0, due: 0, returned: 0 },
         delivery, part: { n: i + 1, of: lines.length }, itemOnly: true,
-      })))
-    : [slip(buildSlipHTML({ bill, lines, party, payments, settings, state, delivery }))];
+      }))
+    : [buildSlipHTML({ bill, lines, party, payments, settings, state, delivery })];
 
   // One staff slip however many customer slips there are, carrying every item.
-  const staff = staffSlipEnabled(settings)
-    ? [slip(buildStaffSlipHTML({ bills: [{ bill, lines }], party, settings }))]
+  const staffHTML = staffSlipEnabled(settings)
+    ? [buildStaffSlipHTML({ bills: [{ bill, lines }], party, settings })]
     : [];
 
-  printHTML(`Bill ${bill.billNo}${separate && lines.length > 1 ? ' - separate invoices' : ''}`,
-    [...customerSlips, ...staff].join(''), opts);
+  const title = `Bill ${bill.billNo}${many ? ' - separate invoices' : ''}`;
+  if (slipsOneByOne(settings)) {
+    // Each slip is its own print job, a couple of seconds apart, so the printer cuts after every one.
+    printSequence(title, [...customerHTML, ...staffHTML].map(bare), {
+      css: opts.css, widthMm, gapMs: slipGapMs(settings),
+      labels: [...customerHTML.map((_, i) => (customerHTML.length > 1 ? `Slip ${i + 1} of ${customerHTML.length}` : 'Customer slip')),
+        ...staffHTML.map(() => staffSlipName(settings))],
+    });
+    return;
+  }
+  printHTML(title, [...customerHTML.map(slip), ...staffHTML.map(slip)].join(''), opts);
+}
+
+/** Print every slip as a separate job, one after another (Settings -> Receipt printer). On unless turned off. */
+export function slipsOneByOne(settings = {}) {
+  return !(settings.printSlipsOneByOne === false || settings.printSlipsOneByOne === 'false');
+}
+
+/** Pause between two slips, in milliseconds (Settings, default 2 seconds). */
+export function slipGapMs(settings = {}) {
+  const raw = settings.slipGapSec;
+  const n = Number(raw);
+  return (raw !== '' && raw != null && n >= 0 && n <= 30 ? n : 2) * 1000;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A small note at the bottom of the screen while slips are printing. */
+function printNote(text) {
+  let el = document.getElementById('ewd-print-note');
+  if (!text) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'ewd-print-note';
+    el.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:99999;'
+      + 'background:#111318;color:#fff;padding:10px 18px;border-radius:10px;font:600 13px system-ui,sans-serif;'
+      + 'box-shadow:0 6px 24px rgba(0,0,0,.3)';
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+}
+
+/** One complete, self-contained slip document. */
+function slipDocument(title, body, css) {
+  return `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHTML(title)}</title>`
+    + `<style>${css}</style></head><body>${body}</body></html>`;
+}
+
+/** Print one document through a hidden frame (no pop-up window, so no pop-up blocker). */
+async function printViaFrame(html) {
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(f);
+  try {
+    await new Promise((res) => { f.onload = res; f.srcdoc = html; });
+    const imgs = [...f.contentDocument.images];
+    await Promise.all(imgs.map((im) => (im.complete ? 0 : new Promise((r) => { im.onload = r; im.onerror = r; }))));
+    f.contentWindow.focus();
+    f.contentWindow.print();          // returns when the print dialog is closed
+  } finally {
+    setTimeout(() => f.remove(), 1500);
+  }
+}
+
+/**
+ * Print several slips one after another: slip 1, wait, slip 2, wait, slip 3 ... Every slip is its own
+ * print job, so a thermal printer finishes and cuts after each one instead of running them together.
+ * In the desktop app the slip goes straight to the default printer with no dialog; in a browser the
+ * normal print dialog appears for each slip (switch on the browser's "kiosk printing" to skip it).
+ */
+export async function printSequence(title, parts, { css, widthMm = 72, gapMs = 2000, labels = [] } = {}) {
+  const desk = typeof window !== 'undefined' ? window.ewdDesktop : null;
+  try {
+    for (let i = 0; i < parts.length; i++) {
+      const label = labels[i] || `Slip ${i + 1} of ${parts.length}`;
+      printNote(`Printing ${label}...`);
+      const html = slipDocument(`${title} (${i + 1}/${parts.length})`, parts[i], css);
+      let done = false;
+      if (desk && desk.printSilent) {
+        try {
+          const r = await desk.printSilent({ html, widthMm });
+          done = Boolean(r && r.ok);
+        } catch { done = false; }
+      }
+      if (!done) await printViaFrame(html);
+      if (i < parts.length - 1) {
+        printNote(`${label} sent - next slip in ${Math.round(gapMs / 1000)} s...`);
+        await sleep(gapMs);
+      }
+    }
+  } finally {
+    printNote('');
+  }
 }
 
 /** Is the small staff copy switched on (Settings → Receipt printer)? On unless turned off. */

@@ -13,7 +13,7 @@ import {
   Card, Button, Field, Input, Select, PageHead, Textarea, Confirm, Pill,
 } from '../components/ui';
 import { ROUNDING_RULES, money, applyRounding } from '../lib/format';
-import { downloadBackup, printReceiptTest, receiptWidthMm, RECEIPT_WIDTHS, staffSlipEnabled, staffSlipName } from '../lib/exporters';
+import { downloadBackup, printReceiptTest, receiptWidthMm, RECEIPT_WIDTHS, staffSlipEnabled, staffSlipName, slipsOneByOne } from '../lib/exporters';
 import SyncPanel from '../components/SyncPanel';
 import OldDataImport from '../components/OldDataImport';
 import PurgeEntries from '../components/PurgeEntries';
@@ -63,6 +63,8 @@ export default function Settings() {
         receiptWidthMm: receiptWidthMm(shop),
         staffSlipEnabled: staffSlipEnabled(shop),
         staffSlipName: String(shop.staffSlipName || '').trim(),
+        printSlipsOneByOne: slipsOneByOne(shop),
+        slipGapSec: shop.slipGapSec === '' || shop.slipGapSec == null ? 2 : Number(shop.slipGapSec),
       }),
         'Receipt printer saved');
     } catch { /* toast shown */ } finally { setBusy(false); }
@@ -177,6 +179,21 @@ export default function Settings() {
                       onChange={(e) => setShop((x) => ({ ...x, receiptWidthMm: Number(e.target.value) }))}
                       options={RECEIPT_WIDTHS.map((w) => ({ value: String(w.value), label: w.label }))} />
             </Field>
+            <div style={{ borderTop: '1px solid var(--border)', margin: '14px 0 12px', paddingTop: 12 }}>
+              <label className="row" style={{ gap: 9, cursor: 'pointer', fontWeight: 600 }}>
+                <input type="checkbox" checked={slipsOneByOne(shop)}
+                       onChange={(e) => setShop((x) => ({ ...x, printSlipsOneByOne: e.target.checked }))} />
+                Print slips one by one (printer cuts after each slip)
+              </label>
+              <div className="small muted" style={{ margin: '4px 0 10px' }}>
+                Slip 1 prints, then the app waits, then slip 2, and so on, on its own. In the desktop app they go straight
+                to the default printer without a print window.
+              </div>
+              <Field label="Wait between slips (seconds)">
+                <Input type="number" min="0" max="30" value={shop.slipGapSec ?? 2} disabled={!slipsOneByOne(shop)}
+                       onChange={(e) => setShop((x) => ({ ...x, slipGapSec: e.target.value }))} />
+              </Field>
+            </div>
             <div style={{ borderTop: '1px solid var(--border)', margin: '14px 0 12px', paddingTop: 12 }}>
               <label className="row" style={{ gap: 9, cursor: 'pointer', fontWeight: 600 }}>
                 <input type="checkbox" checked={staffSlipEnabled(shop)}
