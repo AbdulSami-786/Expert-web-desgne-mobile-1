@@ -7,7 +7,7 @@ import {
   Receipt, RotateCcw, Package, ShoppingCart, Boxes, UserCog, Wallet,
   Building2, CreditCard, Landmark, BookOpen, Scale, TrendingUp, ClipboardList,
   ScrollText, Settings as SettingsIcon, LogOut, Download, CalendarCheck,
-  CalendarClock, PiggyBank, ChevronRight, BookUser, Truck, ShieldCheck, PackageX, ListChecks,
+  PiggyBank, ChevronRight, BookUser, Truck, ShieldCheck, PackageX, ListChecks,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { canAccessPath } from '../lib/access';
@@ -44,7 +44,7 @@ const GROUPS = [
     label: 'Stock & Team',
     items: [
       { to: '/items',      icon: Package,      label: 'Items',         desc: 'Products and stock' },
-      { to: '/sold-out',   icon: PackageX,     label: 'Sold Out',      desc: 'Items sold right through, plus old sold items' },
+      { to: '/sold-out',   icon: PackageX,     label: 'Sold Out',      desc: 'Items sold right through' },
       { to: '/sale-items', icon: ListChecks,   label: 'Sale Items',    desc: 'Every item sold, with cost and profit' },
       { to: '/purchases',  icon: ShoppingCart, label: 'Purchases',     desc: 'Stock from suppliers' },
       { to: '/stock-loss', icon: Boxes,        label: 'Damaged Stock', desc: 'Damaged or expired' },
@@ -56,7 +56,6 @@ const GROUPS = [
     items: [
       { to: '/profit',        icon: TrendingUp,    label: 'Profit Report',  desc: 'By item, party, day' },
       { to: '/ledger-book',   icon: BookOpen,      label: 'Ledger Book',    desc: 'Debit/credit khata' },
-      { to: '/installments',  icon: CalendarClock, label: 'Installment Entry', desc: 'Bills paid in instalments' },
       { to: '/balance-sheet', icon: Scale,         label: 'Balance Sheet',  desc: 'Owns vs owes' },
       { to: '/audit',         icon: ClipboardList, label: 'Audit Summary',  desc: 'Financial health check' },
       { to: '/activity',      icon: ScrollText,    label: 'Activity Log',   desc: 'Every change recorded' },

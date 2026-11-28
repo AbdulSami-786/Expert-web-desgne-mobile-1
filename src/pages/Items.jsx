@@ -212,7 +212,7 @@ export default function Items() {
           {showArchived ? 'Show active' : 'Show archived'}
         </Button>
         <Button icon={PackageX} onClick={() => nav('/sold-out')}
-                title="Every item with no stock left — new sales on the Sold Out tab, older ones on the Old Sold Items tab">
+                title="Every item with no stock left — see the Sold Out page">
           Sold Out ({soldOutCount})
         </Button>
         <Button icon={Download} onClick={onExcel}>Excel</Button>

@@ -3,18 +3,15 @@
 // Each sold-out item is ONE row: when it was bought, when it was sold, what it cost and what it sold
 // for. Three pieces that sold as three sales show as one row with the combined cost and the combined
 // sale amount, and the grand total is at the bottom.
-//
-// "Old Sold Items" is a separate tab with the sales from before the cut-off. It is for looking at
-// only: those sales are not bills, so they appear in no ledger, bill list or account.
 
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PackageX, ShoppingCart, Download, Printer, CheckCircle2, History } from 'lucide-react';
+import { PackageX, ShoppingCart, Download, Printer, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
   Card, Button, Empty, PageHead, SearchBar, Money, Pill, Select,
 } from '../components/ui';
-import { itemStock, saleItemRows, oldSaleRows, groupSalesByItem } from '../lib/calc';
+import { itemStock, saleItemRows, groupSalesByItem } from '../lib/calc';
 import { money, norm, fmtDate, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
@@ -23,10 +20,8 @@ export default function SoldOut() {
   usePrintShortcut(() => onPrint());
   const { data, settings, toast } = useApp();
   const nav = useNavigate();
-  const [tab, setTab] = useState('new');           // 'new' | 'old'
   const [q, setQ] = useState('');
   const [category, setCategory] = useState('all');
-  const old = tab === 'old';
 
   const itemById = useMemo(() => new Map(data.items.map((i) => [i.id, i])), [data.items]);
 
@@ -41,8 +36,8 @@ export default function SoldOut() {
     const rows = groupSalesByItem(sales.filter((s) => soldOut.has(s.itemId)))
       .map((g) => ({ ...g, lastSupplierId: lastSupplier.get(g.itemId) || '' }));
     // An item with nothing left that was never sold at all (written off, say) still must not vanish:
-    // it is not on the Items page, so it is listed here too, unless the Old tab already explains it.
-    const accounted = new Set([...rows.map((g) => g.itemId), ...(data.oldSales || []).map((o) => o.itemId)]);
+    // it is not on the Items page, so it is listed here too.
+    const accounted = new Set(rows.map((g) => g.itemId));
     data.items.filter((i) => soldOut.has(i.id) && !accounted.has(i.id)).forEach((i) => rows.push({
       itemId: i.id, itemName: i.name, qty: 0, cost: 0, revenue: 0, profit: 0, buyDate: i.lastPurchaseDate || '',
       soldDate: '', customers: [], suppliers: [], sales: 0, unit: i.baseUnit, lastSupplierId: '',
@@ -50,9 +45,7 @@ export default function SoldOut() {
     return rows;
   }, [data]);
 
-  const oldRows = useMemo(() => groupSalesByItem(oldSaleRows(data)), [data]);
-
-  const source = old ? oldRows : newRows;
+  const source = newRows;
 
   const categories = useMemo(
     () => [...new Set(source.map((g) => itemById.get(g.itemId)?.category).filter(Boolean))].sort(),
@@ -74,7 +67,7 @@ export default function SoldOut() {
     profit: r2(rows.reduce((s, g) => s + g.profit, 0)),
   }), [rows]);
 
-  const title = old ? 'Old Sold Items' : 'Sold Out';
+  const title = 'Sold Out';
   const unitOf = (g) => itemById.get(g.itemId)?.baseUnit || g.unit || '';
 
   const onExcel = () => {
@@ -90,7 +83,7 @@ export default function SoldOut() {
   function onPrint() {
     printReport({
       title, shopName: settings.shopName,
-      subtitle: `${rows.length} item${rows.length === 1 ? '' : 's'}${old ? ' - sales from before the cut-off (view only)' : ' sold out'}`,
+      subtitle: `${rows.length} item${rows.length === 1 ? '' : 's'} sold out`,
       headers: ['Item', 'Supplier', 'Bought on', 'Sold on', { label: 'Qty', align: 'r' },
                 { label: 'Cost price', align: 'r' }, { label: 'Sale price', align: 'r' }, { label: 'Profit', align: 'r' }],
       rows: rows.map((g) => [g.itemName, g.suppliers.join(', ') || '', g.buyDate ? fmtDate(g.buyDate) : '',
@@ -104,9 +97,7 @@ export default function SoldOut() {
   return (
     <>
       <PageHead title={title}
-                subtitle={old
-                  ? `${rows.length} item${rows.length === 1 ? '' : 's'} sold before the cut-off · for viewing only`
-                  : `${rows.length} item${rows.length === 1 ? '' : 's'} sold out`}>
+                subtitle={`${rows.length} item${rows.length === 1 ? '' : 's'} sold out`}>
         <SearchBar value={q} onChange={setQ} placeholder="Search item, supplier or customer…" />
         <Select value={category} onChange={(e) => setCategory(e.target.value)} style={{ width: 150 }}>
           <option value="all">All categories</option>
@@ -116,31 +107,13 @@ export default function SoldOut() {
         <Button icon={Printer} onClick={onPrint} disabled={!rows.length}>Print</Button>
       </PageHead>
 
-      <div className="seg mb-2">
-        <button className={!old ? 'active' : ''} onClick={() => { setTab('new'); setCategory('all'); }}>Sold Out ({newRows.length})</button>
-        <button className={old ? 'active' : ''} onClick={() => { setTab('old'); setCategory('all'); }}>
-          <History size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />Old Sold Items ({oldRows.length})
-        </button>
-      </div>
-
-      {old && (
-        <div className="small muted mb-2" style={{
-          padding: '9px 12px', background: 'var(--info-bg)', border: '1px solid #BFDBFE', borderRadius: 'var(--r-sm)', color: '#1D4ED8',
-        }}>
-          These are the old records, kept only so you can look them up. They are not part of Ledger, Bills,
-          Accounts or the new Profit Report.
-        </div>
-      )}
-
       <Card tight>
         {!rows.length ? (
           q || category !== 'all'
             ? <Empty icon={PackageX} title="No matching items" message="Nothing matches your search." />
-            : old
-              ? <Empty icon={History} title="No old sold items" message="No sales from before the cut-off have been recorded." />
-              : <Empty icon={CheckCircle2} title="Nothing is sold out yet"
-                       message="An item appears here once every piece of it has been sold."
-                       action={<Button onClick={() => nav('/items')}>Back to Items</Button>} />
+            : <Empty icon={CheckCircle2} title="Nothing is sold out yet"
+                     message="An item appears here once every piece of it has been sold."
+                     action={<Button onClick={() => nav('/items')}>Back to Items</Button>} />
         ) : (
           <>
             <div className="table-wrap hide-mobile">
@@ -149,7 +122,7 @@ export default function SoldOut() {
                   <tr>
                     <th>Item</th><th>Supplier</th><th>Bought on</th><th>Sold on</th>
                     <th className="r">Qty</th><th className="r">Cost price</th><th className="r">Sale price</th>
-                    <th className="r">Profit</th>{!old && <th style={{ width: 110 }}></th>}
+                    <th className="r">Profit</th><th style={{ width: 110 }}></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -157,7 +130,7 @@ export default function SoldOut() {
                     <tr key={`${g.itemId}-${g.itemName}`}>
                       <td>
                         <div style={{ fontWeight: 600 }}>{g.itemName}</div>
-                        {!old && <Pill status="due" label="Sold out" />}
+                        <Pill status="due" label="Sold out" />
                         {g.customers.length > 0 && (
                           <div className="small muted">{g.customers.slice(0, 3).join(', ')}{g.customers.length > 3 ? '…' : ''}</div>
                         )}
@@ -173,14 +146,12 @@ export default function SoldOut() {
                           {money(g.profit)}
                         </span>
                       </td>
-                      {!old && (
-                        <td>
+                      <td>
                           <Button size="sm" icon={ShoppingCart} onClick={() => reorder(g)}
                                   title={g.lastSupplierId ? 'Open the supplier you bought it from' : 'Open suppliers'}>
                             Reorder
                           </Button>
                         </td>
-                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -191,7 +162,7 @@ export default function SoldOut() {
                     <td className="r">{money(tot.cost)}</td>
                     <td className="r">{money(tot.revenue)}</td>
                     <td className="r" style={{ color: tot.profit >= 0 ? 'var(--success)' : 'var(--danger)' }}>{money(tot.profit)}</td>
-                    {!old && <td></td>}
+                    <td></td>
                   </tr>
                 </tfoot>
               </table>
@@ -199,13 +170,13 @@ export default function SoldOut() {
 
             <div className="mcards" style={{ padding: 12 }}>
               {rows.map((g) => (
-                <div key={`${g.itemId}-${g.itemName}`} className="mcard" onClick={old ? undefined : () => reorder(g)}>
+                <div key={`${g.itemId}-${g.itemName}`} className="mcard" onClick={() => reorder(g)}>
                   <div className="top">
                     <span className="name">{g.itemName}</span>
                     <span className="amt">{money(g.revenue)}</span>
                   </div>
                   <div className="meta">
-                    {!old && <Pill status="due" label="Sold out" />}
+                    <Pill status="due" label="Sold out" />
                     <span>{g.qty} {unitOf(g)} · cost {money(g.cost)}</span>
                     <span style={{ color: g.profit >= 0 ? 'var(--success)' : 'var(--danger)' }}>profit {money(g.profit)}</span>
                     {g.buyDate && <span>bought {fmtDate(g.buyDate)}</span>}

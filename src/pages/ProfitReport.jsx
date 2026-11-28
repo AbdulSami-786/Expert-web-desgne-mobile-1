@@ -3,7 +3,7 @@
 
 import { useMemo, useState } from 'react';
 import {
-  TrendingUp, Download, Printer, Package, Users, Calendar, History,
+  TrendingUp, Download, Printer, Package, Users, Calendar,
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -12,7 +12,7 @@ import { useApp } from '../context/AppContext';
 import {
   Card, Button, Empty, PageHead, Money, Stat, RangePicker, Select,
 } from '../components/ui';
-import { rangeFor, inRange, lineProfit, oldSaleRows, cutoffOf } from '../lib/calc';
+import { rangeFor, inRange, lineProfit, cutoffOf } from '../lib/calc';
 import { money, fmtDate, r2, unitFactor } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
@@ -20,28 +20,16 @@ import { usePrintShortcut } from '../lib/usePrintShortcut';
 export default function ProfitReport() {
   usePrintShortcut(() => onPDF());
   const { data, settings, toast } = useApp();
-  // 'new' = the Profit Report proper; 'old' = Old Profit Report, the record from before the cut-off,
-  // for looking at only (those sales are not bills, so they never reach the main report).
-  const [tab, setTab] = useState('new');
-  const old = tab === 'old';
   const [preset, setPreset] = useState('month');
   const [custom, setCustom] = useState({ from: '', to: '' });
   const [groupBy, setGroupBy] = useState('item');
-  const pageTitle = old ? 'Old Profit Report' : 'Profit Report';
+  const pageTitle = 'Profit Report';
 
   const range = useMemo(() => rangeFor(preset, custom), [preset, custom]);
 
   /* Bill lines in range, excluding voided bills, with profit per line */
   const lines = useMemo(() => {
-    if (old) {
-      return oldSaleRows(data)
-        .filter((r) => inRange(r.soldDate, range.from, range.to))
-        .map((r) => ({
-          ...r, itemId: r.itemId || r.itemName, partyName: r.customer || 'Unknown', partyId: r.customer || 'Unknown',
-          date: r.soldDate, margin: r.revenue > 0 ? ((r.revenue - r.cost) / r.revenue) * 100 : 0,
-        }));
-    }
-    // With a cut-off set, only sales after it count here: the older ones are on the Old Profit Report.
+    // With a cut-off set, only sales after it count here.
     const cutoff = cutoffOf(data);
     const live = data.bills.filter(
       (b) => b.status !== 'voided' && inRange(b.date, range.from, range.to)
@@ -66,7 +54,7 @@ export default function ProfitReport() {
           margin: revenue > 0 ? ((revenue - cost) / revenue) * 100 : 0,
         };
       });
-  }, [data, range, old]);
+  }, [data, range]);
 
   const totals = useMemo(() => {
     const revenue = r2(lines.reduce((s, l) => s + l.revenue, 0));
@@ -115,10 +103,8 @@ export default function ProfitReport() {
 
   const groupLabel = groupBy === 'item' ? 'Item' : groupBy === 'party' ? 'Party' : 'Date';
 
-  const switchTab = (t) => { setTab(t); setPreset(t === 'old' ? 'all' : 'month'); };
-
   const onExcel = () => {
-    exportExcel(`${old ? 'Old_Profit' : 'Profit'}_by_${groupBy}`,
+    exportExcel(`Profit_by_${groupBy}`,
       [groupLabel, 'Qty', 'Revenue', 'Cost', 'Profit', 'Margin %'],
       grouped.map((g) => [
         groupBy === 'day' ? fmtDate(g.label) : g.label,
@@ -130,7 +116,7 @@ export default function ProfitReport() {
   };
 
   const onPDF = () => printReport({
-    title: pageTitle, subtitle: `By ${groupLabel.toLowerCase()}${old ? ' - before the cut-off (view only)' : ''}`,
+    title: pageTitle, subtitle: `By ${groupLabel.toLowerCase()}`,
     shopName: settings.shopName,
     headers: [groupLabel, { label: 'Qty', align: 'r' }, { label: 'Revenue', align: 'r' },
               { label: 'Cost', align: 'r' }, { label: 'Profit', align: 'r' },
@@ -146,8 +132,7 @@ export default function ProfitReport() {
   return (
     <>
       <PageHead title={pageTitle}
-                subtitle={old ? 'The old record, from before the cut-off — for viewing only'
-                              : 'Gross profit uses the cost price captured at the time of each sale'}>
+                subtitle="Gross profit uses the cost price captured at the time of each sale">
         <Select value={groupBy} onChange={(e) => setGroupBy(e.target.value)} style={{ width: 150 }}
                 options={[
                   { value: 'item',  label: 'By item' },
@@ -157,21 +142,6 @@ export default function ProfitReport() {
         <Button icon={Download} onClick={onExcel}>Excel</Button>
         <Button icon={Printer} onClick={onPDF}>PDF</Button>
       </PageHead>
-
-      <div className="seg mb-2">
-        <button className={!old ? 'active' : ''} onClick={() => switchTab('new')}>Profit Report</button>
-        <button className={old ? 'active' : ''} onClick={() => switchTab('old')}>
-          <History size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />Old Profit Report
-        </button>
-      </div>
-      {old && (
-        <div className="small mb-2" style={{
-          padding: '9px 12px', background: 'var(--info-bg)', border: '1px solid #BFDBFE', borderRadius: 'var(--r-sm)', color: '#1D4ED8',
-        }}>
-          Profit on sales made before the cut-off. These are kept only so you can look them up; the new Profit
-          Report starts fresh and counts only what you sell from now on.
-        </div>
-      )}
 
       <div className="mb-2">
         <RangePicker value={preset} onChange={setPreset} custom={custom} onCustomChange={setCustom} />
@@ -206,7 +176,7 @@ export default function ProfitReport() {
       <Card title={`Profit by ${groupLabel}`} tight>
         {!grouped.length ? (
           <Empty icon={TrendingUp} title="No sales in this period"
-                 message={old ? 'No old sales recorded for this period.' : 'Change the date range, or record a bill to see profit.'} />
+                 message="Change the date range, or record a bill to see profit." />
         ) : (
           <>
             <div className="table-wrap hide-mobile">

@@ -12,7 +12,7 @@ import {
   RotateCcw, Receipt, Wallet, Landmark, BookOpen, Scale, TrendingUp,
   ClipboardList, UserCog, CreditCard, Boxes, ShoppingCart, Building2,
   Settings as SettingsIcon, LogOut, Download, CalendarCheck, Plus,
-  CalendarClock, PiggyBank, MoreHorizontal, WifiOff, RefreshCw, ScrollText, Truck, ShieldCheck, Lock, PackageX, ListChecks,
+  PiggyBank, MoreHorizontal, WifiOff, RefreshCw, ScrollText, Truck, ShieldCheck, Lock, PackageX, ListChecks,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Toasts, Button, Skeleton, Empty } from '../ui';
@@ -39,7 +39,6 @@ const NAV = [
       { to: '/suppliers',  icon: Truck,        label: 'Suppliers' },
       { to: '/outstanding',icon: AlertCircle,  label: 'Outstanding', badge: 'due' },
       { to: '/ledger-book',icon: BookOpen,     label: 'Ledger Book' },
-      { to: '/installments',icon: CalendarClock, label: 'Installment Entry' },
     ],
   },
   {
