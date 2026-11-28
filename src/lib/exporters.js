@@ -215,19 +215,20 @@ function receiptCss(widthMm, { pageMm = widthMm } = {}) {
     font-family: "Menlo", "Consolas", "Liberation Mono", monospace;
     color: #000; background: #fff;
     width: ${pageMm}mm; margin: 0; padding: ${fitted ? '0 1.5mm' : '0'};
-    font-size: ${px(13)}; line-height: 1.45;
+    font-size: ${px(15)}; line-height: 1.45;
     /* Bold throughout — thermal heads under-burn thin strokes, so regular
        weight prints grey and faded, especially on a worn roll. */
-    font-weight: 700;
+    font-weight: 800;
+    -webkit-text-stroke: 0.35px #000;
   }
   /* Thermal printers render grey as a dither pattern that reads as smudged
      dirt, so everything is pure black and borders are dashed rules. */
   .center { text-align: center; }
   .logo { display: block; margin: 0 auto 3px; width: ${Math.round(widthMm * 0.34)}mm; height: auto; }
-  .shop { font-size: ${px(18)}; font-weight: 700; letter-spacing: .02em; word-break: break-word; }
+  .shop { font-size: ${px(20)}; font-weight: 700; letter-spacing: .02em; word-break: break-word; }
   /* Secondary lines stay bold like everything else; they are set apart by
      size alone, since weight is no longer available to distinguish them. */
-  .sub { font-size: ${px(12)}; }
+  .sub { font-size: ${px(13.5)}; }
   hr { border: 0; border-top: 1px dashed #000; margin: 7px 0; }
   .kv { display: flex; justify-content: space-between; gap: 6px; }
   .kv .k { flex: 0 0 auto; }
@@ -240,10 +241,10 @@ function receiptCss(widthMm, { pageMm = widthMm } = {}) {
      for the amount, which is the number that must never wrap. */
   .li .calc { display: flex; justify-content: space-between; gap: 4px; padding-left: ${widthMm < 60 ? 1.5 : 3}mm; }
   .li .calc span:last-child { white-space: nowrap; }
-  .li .dlv { padding-left: ${widthMm < 60 ? 1.5 : 3}mm; font-size: ${px(11.5)}; }
+  .li .dlv { padding-left: ${widthMm < 60 ? 1.5 : 3}mm; font-size: ${px(12.5)}; }
   .tot { display: flex; justify-content: space-between; gap: 4px; }
   .tot span:last-child { white-space: nowrap; }
-  .tot.grand { font-size: ${px(16)}; font-weight: 700; }
+  .tot.grand { font-size: ${px(18)}; font-weight: 700; }
   .tot.due { font-weight: 700; }
   .status { font-weight: 700; letter-spacing: .04em; }
   /* Separate-invoice printing: each item's slip starts on its own page, so a
@@ -252,15 +253,15 @@ function receiptCss(widthMm, { pageMm = widthMm } = {}) {
      A visible "cut here" rule closes each slip too, for printers that ignore page breaks. */
   .slip { break-after: page; page-break-after: always; break-inside: avoid; padding-bottom: 8mm; }
   .slip:last-of-type { break-after: auto; page-break-after: auto; }
-  .cut { text-align: center; font-size: ${px(11)}; letter-spacing: .12em; margin-top: 8px; white-space: nowrap; overflow: hidden; }
+  .cut { text-align: center; font-size: ${px(12.5)}; letter-spacing: .12em; margin-top: 8px; white-space: nowrap; overflow: hidden; }
   /* The staff slip is deliberately smaller than the customer slip. */
-  .staff { font-size: ${px(11)}; line-height: 1.35; }
-  .staff .shop { font-size: ${px(13)}; }
-  .staff .tag { display: inline-block; border: 1px solid #000; padding: 0 2mm; font-size: ${px(12)}; letter-spacing: .08em; }
+  .staff { font-size: ${px(12.5)}; line-height: 1.35; }
+  .staff .shop { font-size: ${px(15)}; }
+  .staff .tag { display: inline-block; border: 1px solid #000; padding: 0 2mm; font-size: ${px(13.5)}; letter-spacing: .08em; }
   .staff .li { margin: 3px 0; }
   .staff .li .calc { padding-left: 0; }
   .staff hr { margin: 4px 0; }
-  .foot { font-size: ${px(12)}; margin-top: 6px; }
+  .foot { font-size: ${px(13.5)}; margin-top: 6px; }
   /* Nothing may exceed the print head's width or the right edge is clipped. */
   ${fitted ? 'body, body * { max-width: 100%; overflow-wrap: anywhere; }' : 'body * { overflow-wrap: anywhere; }'}
   @media print { .no-print { display: none; } }
