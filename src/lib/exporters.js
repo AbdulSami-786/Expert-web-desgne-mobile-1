@@ -214,7 +214,8 @@ function receiptCss(widthMm, { pageMm = widthMm } = {}) {
        narrow measure leaves no room for a column that drifts. */
     font-family: "Menlo", "Consolas", "Liberation Mono", monospace;
     color: #000; background: #fff;
-    width: ${pageMm}mm; margin: 0; padding: ${fitted ? '0 1.5mm' : '0'};
+    /* Equal left and right margin: the slip fills the paper width and the same space is kept on both sides. */
+    width: ${pageMm}mm; margin: 0 auto; padding: ${fitted ? '0 2.5mm' : '0'};
     font-size: ${px(15)}; line-height: 1.45;
     /* One weight (500) throughout the whole slip. */
     font-weight: 500;

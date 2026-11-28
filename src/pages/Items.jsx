@@ -65,8 +65,10 @@ export default function Items() {
   const available = useMemo(
     () => (showArchived ? rows : rows.filter((r) => Number(r.stock) > 0)), [rows, showArchived]);
   const availableValue = useMemo(() => r2(available.reduce((s, r) => s + r.value, 0)), [available]);
+  // Same entries as the Sold Out page: supplier + item pairs with nothing of that supplier left.
   const soldOutCount = useMemo(
-    () => data.items.filter((i) => i.status !== 'archived' && !(itemStock(i.id, data) > 0)).length,
+    () => (data.suppliers || []).filter((s) => s.status !== 'archived').reduce(
+      (n, s) => n + supplierStockRows(s.id, data).filter((r) => r.purchased > 0 && !(r.available > 0)).length, 0),
     [data]);
 
   const doArchive = async () => {
@@ -223,7 +225,7 @@ export default function Items() {
           {showArchived ? 'Show active' : 'Show archived'}
         </Button>
         <Button icon={PackageX} onClick={() => nav('/sold-out')}
-                title="Every item with no stock left — see the Sold Out page">
+                title="What is sold out from each supplier — see the Sold Out page">
           Sold Out ({soldOutCount})
         </Button>
         <Button icon={Download} onClick={onExcel}>Excel</Button>
@@ -240,7 +242,7 @@ export default function Items() {
                  action={<Button onClick={() => nav(`/supplier/${supplier}`)}>Open supplier</Button>} />
         ) : !available.length ? (
           <Empty icon={Package} title={q ? 'No matching items' : (soldOutCount && !showArchived ? 'Nothing in stock' : 'No items yet')}
-                 message={q ? `Nothing matches "${q}".` : (soldOutCount && !showArchived ? `All ${soldOutCount} items are sold out — see the Sold Out page.` : 'Add items to start building bills.')}
+                 message={q ? `Nothing matches "${q}".` : (soldOutCount && !showArchived ? 'Nothing is in stock — see the Sold Out page for what has sold out.' : 'Add items to start building bills.')}
                  action={!q ? <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add your first item</Button> : null} />
         ) : (
           <>

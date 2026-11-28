@@ -1,8 +1,6 @@
-// Sold Out — items that have been sold right through (no stock left).
-//
-// Each sold-out item is ONE row: when it was bought, when it was sold, what it cost and what it sold
-// for. Three pieces that sold as three sales show as one row with the combined cost and the combined
-// sale amount, and the grand total is at the bottom.
+// Sold Out — only what is sold out from a supplier: the same entries that show under "Out of stock"
+// on each supplier's page. One row per supplier + item: when it was bought, when it was sold, what it
+// cost and what it sold for, with the grand total at the bottom.
 
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -11,7 +9,7 @@ import { useApp } from '../context/AppContext';
 import {
   Card, Button, Empty, PageHead, SearchBar, Money, Pill, Select,
 } from '../components/ui';
-import { itemStock, saleItemRows, groupSalesByItem } from '../lib/calc';
+import { supplierStockRows, supplierItemSales } from '../lib/calc';
 import { money, norm, fmtDate, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
@@ -25,27 +23,35 @@ export default function SoldOut() {
 
   const itemById = useMemo(() => new Map(data.items.map((i) => [i.id, i])), [data.items]);
 
-  // New: items with nothing left that have been sold on a live bill.
-  const newRows = useMemo(() => {
-    const sales = saleItemRows(data);
-    const soldOut = new Set(data.items
-      .filter((i) => i.status !== 'archived' && !(itemStock(i.id, data) > 0))
-      .map((i) => i.id));
-    const lastSupplier = new Map();
-    sales.forEach((s) => { if (s.supplierId && !lastSupplier.has(s.itemId)) lastSupplier.set(s.itemId, s.supplierId); });
-    const rows = groupSalesByItem(sales.filter((s) => soldOut.has(s.itemId)))
-      .map((g) => ({ ...g, lastSupplierId: lastSupplier.get(g.itemId) || '' }));
-    // An item with nothing left that was never sold at all (written off, say) still must not vanish:
-    // it is not on the Items page, so it is listed here too.
-    const accounted = new Set(rows.map((g) => g.itemId));
-    data.items.filter((i) => soldOut.has(i.id) && !accounted.has(i.id)).forEach((i) => rows.push({
-      itemId: i.id, itemName: i.name, qty: 0, cost: 0, revenue: 0, profit: 0, buyDate: i.lastPurchaseDate || '',
-      soldDate: '', customers: [], suppliers: [], sales: 0, unit: i.baseUnit, lastSupplierId: '',
-    }));
-    return rows;
-  }, [data]);
-
-  const source = newRows;
+  // One row per (supplier, item) that shows under "Out of stock" on that supplier's page:
+  // everything bought from the supplier has gone, so nothing of theirs is left.
+  const source = useMemo(() => {
+    const out = [];
+    (data.suppliers || []).filter((s) => s.status !== 'archived').forEach((sup) => {
+      const sales = supplierItemSales(sup.id, data);
+      supplierStockRows(sup.id, data)
+        .filter((r) => r.purchased > 0 && !(r.available > 0))
+        .forEach((r) => {
+          const it = itemById.get(r.itemId);
+          const list = sales.get(r.itemId) || [];
+          const revenue = r2(list.reduce((t, x) => t + x.amount, 0));
+          const qty = r.sold;
+          const cost = r2(qty * r.cost);
+          const buys = data.purchases
+            .filter((p) => p.supplierId === sup.id && p.itemId === r.itemId && p.date)
+            .map((p) => String(p.date).slice(0, 10)).sort();
+          const soldDates = list.map((x) => String(x.date || '').slice(0, 10)).filter(Boolean).sort();
+          out.push({
+            key: `${sup.id}|${r.itemId}`, itemId: r.itemId, itemName: it?.name || 'Item', unit: it?.baseUnit || '',
+            supplierId: sup.id, supplier: sup.name,
+            qty, cost, revenue, profit: r2(revenue - cost),
+            buyDate: buys[0] || '', soldDate: soldDates[soldDates.length - 1] || '',
+            customers: [...new Set(list.map((x) => x.party).filter(Boolean))],
+          });
+        });
+    });
+    return out.sort((x, y) => String(y.soldDate).localeCompare(String(x.soldDate)) || x.itemName.localeCompare(y.itemName));
+  }, [data, itemById]);
 
   const supplierList = useMemo(
     () => (data.suppliers || []).filter((s) => s.status !== 'archived')
@@ -54,12 +60,11 @@ export default function SoldOut() {
 
   const rows = useMemo(() => {
     const term = norm(q);
-    const supName = supplier === 'all' ? '' : supplierList.find((s) => s.id === supplier)?.name;
     return source
-      .filter((g) => !supName || g.suppliers.includes(supName))
+      .filter((g) => supplier === 'all' || g.supplierId === supplier)
       .filter((g) => !term || norm(g.itemName).includes(term)
-        || g.suppliers.some((s) => norm(s).includes(term)) || g.customers.some((c) => norm(c).includes(term)));
-  }, [source, q, supplier, supplierList]);
+        || norm(g.supplier).includes(term) || g.customers.some((c) => norm(c).includes(term)));
+  }, [source, q, supplier]);
 
   const tot = useMemo(() => ({
     qty: r2(rows.reduce((s, g) => s + g.qty, 0)),
@@ -69,12 +74,12 @@ export default function SoldOut() {
   }), [rows]);
 
   const title = 'Sold Out';
-  const unitOf = (g) => itemById.get(g.itemId)?.baseUnit || g.unit || '';
+  const unitOf = (g) => g.unit || '';
 
   const onExcel = () => {
     exportExcel(title.replace(/\s+/g, '_'),
       ['Item', 'Supplier', 'Bought on', 'Sold on', 'Qty', 'Cost price (total)', 'Sale price (total)', 'Profit'],
-      rows.map((g) => [g.itemName, g.suppliers.join(', '), g.buyDate ? fmtDate(g.buyDate) : '',
+      rows.map((g) => [g.itemName, g.supplier, g.buyDate ? fmtDate(g.buyDate) : '',
                        g.soldDate ? fmtDate(g.soldDate) : '', g.qty, g.cost.toFixed(2), g.revenue.toFixed(2), g.profit.toFixed(2)]),
       [`${settings.shopName} — ${title}`, `${rows.length} items`,
        `Total sold for ${money(tot.revenue)} · cost ${money(tot.cost)} · profit ${money(tot.profit)}`]);
@@ -87,13 +92,13 @@ export default function SoldOut() {
       subtitle: `${rows.length} item${rows.length === 1 ? '' : 's'} sold out`,
       headers: ['Item', 'Supplier', 'Bought on', 'Sold on', { label: 'Qty', align: 'r' },
                 { label: 'Cost price', align: 'r' }, { label: 'Sale price', align: 'r' }, { label: 'Profit', align: 'r' }],
-      rows: rows.map((g) => [g.itemName, g.suppliers.join(', ') || '', g.buyDate ? fmtDate(g.buyDate) : '',
+      rows: rows.map((g) => [g.itemName, g.supplier || '', g.buyDate ? fmtDate(g.buyDate) : '',
                              g.soldDate ? fmtDate(g.soldDate) : '', g.qty, money(g.cost), money(g.revenue), money(g.profit)]),
       totals: [`${rows.length} items`, '', '', '', tot.qty, money(tot.cost), money(tot.revenue), money(tot.profit)],
     });
   }
 
-  const reorder = (g) => (g.lastSupplierId ? nav(`/supplier/${g.lastSupplierId}`) : nav('/suppliers'));
+  const reorder = (g) => nav(`/supplier/${g.supplierId}`);
 
   return (
     <>
@@ -113,7 +118,7 @@ export default function SoldOut() {
           q || supplier !== 'all'
             ? <Empty icon={PackageX} title="No matching items" message="Nothing matches your search." />
             : <Empty icon={CheckCircle2} title="Nothing is sold out yet"
-                     message="An item appears here once every piece of it has been sold."
+                     message="An item appears here once everything bought from a supplier has been sold."
                      action={<Button onClick={() => nav('/items')}>Back to Items</Button>} />
         ) : (
           <>
@@ -128,7 +133,7 @@ export default function SoldOut() {
                 </thead>
                 <tbody>
                   {rows.map((g) => (
-                    <tr key={`${g.itemId}-${g.itemName}`}>
+                    <tr key={g.key}>
                       <td>
                         <div style={{ fontWeight: 600 }}>{g.itemName}</div>
                         <Pill status="due" label="Sold out" />
@@ -136,7 +141,7 @@ export default function SoldOut() {
                           <div className="small muted">{g.customers.slice(0, 3).join(', ')}{g.customers.length > 3 ? '…' : ''}</div>
                         )}
                       </td>
-                      <td className="small">{g.suppliers.length ? g.suppliers.join(', ') : <span className="muted">—</span>}</td>
+                      <td className="small">{g.supplier}</td>
                       <td className="nowrap">{g.buyDate ? fmtDate(g.buyDate) : <span className="muted">—</span>}</td>
                       <td className="nowrap">{g.soldDate ? fmtDate(g.soldDate) : <span className="muted">—</span>}</td>
                       <td className="r num">{g.qty} {unitOf(g)}</td>
@@ -149,7 +154,7 @@ export default function SoldOut() {
                       </td>
                       <td>
                           <Button size="sm" icon={ShoppingCart} onClick={() => reorder(g)}
-                                  title={g.lastSupplierId ? 'Open the supplier you bought it from' : 'Open suppliers'}>
+                                  title="Open the supplier you bought it from">
                             Reorder
                           </Button>
                         </td>
@@ -171,7 +176,7 @@ export default function SoldOut() {
 
             <div className="mcards" style={{ padding: 12 }}>
               {rows.map((g) => (
-                <div key={`${g.itemId}-${g.itemName}`} className="mcard" onClick={() => reorder(g)}>
+                <div key={g.key} className="mcard" onClick={() => reorder(g)}>
                   <div className="top">
                     <span className="name">{g.itemName}</span>
                     <span className="amt">{money(g.revenue)}</span>
