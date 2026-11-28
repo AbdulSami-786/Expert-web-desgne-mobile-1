@@ -20,7 +20,7 @@ export default function LedgerBook({ mode = 'regular' }) {
   const pageTitle = inst ? 'Installment Entry' : 'Ledger Book';
   const { data, settings, activeParties, toast } = useApp();
   const [partyId, setPartyId] = useState('');
-  const [preset, setPreset] = useState(inst ? 'all' : 'month');
+  const [preset, setPreset] = useState('month');
   const [custom, setCustom] = useState({ from: '', to: '' });
 
   const range = useMemo(() => rangeFor(preset, custom), [preset, custom]);
