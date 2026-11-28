@@ -28,6 +28,7 @@ export const PAGE_GROUPS = [
       { key: 'suppliers',   label: 'Suppliers',   to: '/suppliers' },
       { key: 'outstanding', label: 'Outstanding', to: '/outstanding' },
       { key: 'ledger-book', label: 'Ledger Book', to: '/ledger-book' },
+      { key: 'installments', label: 'Installment Entry', to: '/installments' },
     ],
   },
   {
@@ -105,6 +106,7 @@ const ROUTE_RULES = [
   [/^\/purchase\/[^/]+$/,     ['purchases', 'suppliers']],
   [/^\/outstanding(\/|$)/,    'outstanding'],
   [/^\/ledger-book(\/|$)/,    'ledger-book'],
+  [/^\/installments(\/|$)/,   'installments'],
   [/^\/cheques(\/|$)/,        'cheques'],
   [/^\/accounts?(\/|$)/,      'accounts'],
   [/^\/expenses(\/|$)/,       'expenses'],

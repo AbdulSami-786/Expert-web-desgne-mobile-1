@@ -29,6 +29,7 @@ import Investments  from './pages/Investments';
 import Accounts     from './pages/Accounts';
 import AccountLedger from './pages/AccountLedger';
 import LedgerBook   from './pages/LedgerBook';
+import InstallmentEntry from './pages/InstallmentEntry';
 import BalanceSheet from './pages/BalanceSheet';
 import ProfitReport from './pages/ProfitReport';
 import Audit        from './pages/Audit';
@@ -87,6 +88,7 @@ function Router() {
         <Route path="accounts"          element={<Accounts />} />
         <Route path="account/:method"   element={<AccountLedger />} />
         <Route path="ledger-book"       element={<LedgerBook />} />
+        <Route path="installments"      element={<InstallmentEntry />} />
         <Route path="balance-sheet"     element={<BalanceSheet />} />
         <Route path="profit"            element={<ProfitReport />} />
         <Route path="audit"             element={<Audit />} />

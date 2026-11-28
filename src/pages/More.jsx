@@ -7,7 +7,7 @@ import {
   Receipt, RotateCcw, Package, ShoppingCart, Boxes, UserCog, Wallet,
   Building2, CreditCard, Landmark, BookOpen, Scale, TrendingUp, ClipboardList,
   ScrollText, Settings as SettingsIcon, LogOut, Download, CalendarCheck,
-  PiggyBank, ChevronRight, BookUser, Truck, ShieldCheck, PackageX, ListChecks,
+  CalendarClock, PiggyBank, ChevronRight, BookUser, Truck, ShieldCheck, PackageX, ListChecks,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { canAccessPath } from '../lib/access';
@@ -56,6 +56,7 @@ const GROUPS = [
     items: [
       { to: '/profit',        icon: TrendingUp,    label: 'Profit Report',  desc: 'By item, party, day' },
       { to: '/ledger-book',   icon: BookOpen,      label: 'Ledger Book',    desc: 'Debit/credit khata' },
+      { to: '/installments',  icon: CalendarClock, label: 'Installment Entry', desc: 'Bills paid in instalments' },
       { to: '/balance-sheet', icon: Scale,         label: 'Balance Sheet',  desc: 'Owns vs owes' },
       { to: '/audit',         icon: ClipboardList, label: 'Audit Summary',  desc: 'Financial health check' },
       { to: '/activity',      icon: ScrollText,    label: 'Activity Log',   desc: 'Every change recorded' },
