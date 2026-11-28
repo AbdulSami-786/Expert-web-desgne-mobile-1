@@ -21,7 +21,7 @@ export default function SoldOut() {
   const { data, settings, toast } = useApp();
   const nav = useNavigate();
   const [q, setQ] = useState('');
-  const [category, setCategory] = useState('all');
+  const [supplier, setSupplier] = useState('all');
 
   const itemById = useMemo(() => new Map(data.items.map((i) => [i.id, i])), [data.items]);
 
@@ -47,18 +47,19 @@ export default function SoldOut() {
 
   const source = newRows;
 
-  const categories = useMemo(
-    () => [...new Set(source.map((g) => itemById.get(g.itemId)?.category).filter(Boolean))].sort(),
-    [source, itemById]
-  );
+  const supplierList = useMemo(
+    () => (data.suppliers || []).filter((s) => s.status !== 'archived')
+      .sort((a, b) => String(a.name).localeCompare(String(b.name))),
+    [data.suppliers]);
 
   const rows = useMemo(() => {
     const term = norm(q);
+    const supName = supplier === 'all' ? '' : supplierList.find((s) => s.id === supplier)?.name;
     return source
-      .filter((g) => category === 'all' || itemById.get(g.itemId)?.category === category)
+      .filter((g) => !supName || g.suppliers.includes(supName))
       .filter((g) => !term || norm(g.itemName).includes(term)
         || g.suppliers.some((s) => norm(s).includes(term)) || g.customers.some((c) => norm(c).includes(term)));
-  }, [source, q, category, itemById]);
+  }, [source, q, supplier, supplierList]);
 
   const tot = useMemo(() => ({
     qty: r2(rows.reduce((s, g) => s + g.qty, 0)),
@@ -99,9 +100,9 @@ export default function SoldOut() {
       <PageHead title={title}
                 subtitle={`${rows.length} item${rows.length === 1 ? '' : 's'} sold out`}>
         <SearchBar value={q} onChange={setQ} placeholder="Search item, supplier or customer…" />
-        <Select value={category} onChange={(e) => setCategory(e.target.value)} style={{ width: 150 }}>
-          <option value="all">All categories</option>
-          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+        <Select value={supplier} onChange={(e) => setSupplier(e.target.value)} style={{ width: 160 }}>
+          <option value="all">All suppliers</option>
+          {supplierList.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </Select>
         <Button icon={Download} onClick={onExcel} disabled={!rows.length}>Excel</Button>
         <Button icon={Printer} onClick={onPrint} disabled={!rows.length}>Print</Button>
@@ -109,7 +110,7 @@ export default function SoldOut() {
 
       <Card tight>
         {!rows.length ? (
-          q || category !== 'all'
+          q || supplier !== 'all'
             ? <Empty icon={PackageX} title="No matching items" message="Nothing matches your search." />
             : <Empty icon={CheckCircle2} title="Nothing is sold out yet"
                      message="An item appears here once every piece of it has been sold."

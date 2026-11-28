@@ -94,7 +94,6 @@ export default function NewBill() {
 
   // Item picker grid
   const [gridQ, setGridQ] = useState('');
-  const [gridCat, setGridCat] = useState('all');
   const [gridLimit, setGridLimit] = useState(30);
   // The supplier this whole bill sells from ('' = any). New lines take their stock from it.
   const [billSupplier, setBillSupplier] = useState(() => f0?.billSupplier ?? '');
@@ -429,20 +428,15 @@ export default function NewBill() {
     setLine(line.key, { qty: String(next) });
   };
 
-  const gridCategories = useMemo(
-    () => [...new Set(activeItems.map((i) => i.category).filter(Boolean))].sort(),
-    [activeItems],
-  );
   const gridItems = useMemo(() => {
     const t = gridQ.trim().toLowerCase();
     return activeItems
-      .filter((i) => gridCat === 'all' || i.category === gridCat)
       .filter((i) => !billSupplier || heldBy(i.id, billSupplier))
       .filter((i) => !t || `${i.name} ${i.category || ''}`.toLowerCase().includes(t)
         || (supStock.get(i.id) || []).some((x) => x.name.toLowerCase().includes(t)))
       // Items in stock first, then by name.
       .sort((a, b) => ((onHand.get(b.id) > 0) - (onHand.get(a.id) > 0)) || a.name.localeCompare(b.name));
-  }, [activeItems, gridQ, gridCat, onHand, supStock, billSupplier]);
+  }, [activeItems, gridQ, onHand, supStock, billSupplier]);
 
   // Lines already on the bill that the chosen supplier could supply instead.
   const movable = billSupplier
@@ -946,10 +940,10 @@ export default function NewBill() {
             title="Pick items"
             subtitle="Tap an item to add it to the bill — price, suppliers and stock shown on each"
             actions={
-              <Select value={gridCat} style={{ width: 150 }}
-                      onChange={(e) => { setGridCat(e.target.value); setGridLimit(30); }}>
-                <option value="all">All categories</option>
-                {gridCategories.map((c) => <option key={c} value={c}>{c}</option>)}
+              <Select value={billSupplier} style={{ width: 170 }}
+                      onChange={(e) => { setBillSupplier(e.target.value); setGridLimit(30); }}>
+                <option value="">All suppliers</option>
+                {supplierOptions.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
               </Select>
             }
           >

@@ -9,7 +9,7 @@ import {
   Card, Button, Modal, Empty, PageHead, SearchBar, Money, Pill, Confirm, Select,
 } from '../components/ui';
 import ItemForm from '../components/forms/ItemForm';
-import { itemStock, itemReceived, itemListTotals } from '../lib/calc';
+import { itemStock, itemReceived, itemListTotals, supplierStockRows } from '../lib/calc';
 import { money, norm, fmtDate, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
@@ -18,35 +18,46 @@ export default function Items() {
   const { data, settings, mutate, toast } = useApp();
   const nav = useNavigate();
   const [q, setQ] = useState('');
-  const [category, setCategory] = useState('all');
+  const [supplier, setSupplier] = useState('all');
   const [showArchived, setShowArchived] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmArchive, setConfirmArchive] = useState(null);
 
-  const categories = useMemo(
-    () => [...new Set(data.items.map((i) => i.category).filter(Boolean))].sort(),
-    [data.items]
+  const suppliers = useMemo(
+    () => (data.suppliers || []).filter((s) => s.status !== 'archived')
+      .sort((a, b) => String(a.name).localeCompare(String(b.name))),
+    [data.suppliers]
   );
+
+  // When a supplier is picked, every figure comes from that supplier's own stock
+  // (same calculation as the Supplier page), so the two pages always agree.
+  const supplierRows = useMemo(() => {
+    if (supplier === 'all') return null;
+    return new Map(supplierStockRows(supplier, data).map((r) => [r.itemId, r]));
+  }, [supplier, data]);
 
   const rows = useMemo(() => {
     const term = norm(q);
     return data.items
       .filter((i) => (showArchived ? i.status === 'archived' : i.status !== 'archived'))
-      .filter((i) => category === 'all' || i.category === category)
+      .filter((i) => !supplierRows || supplierRows.has(i.id))
       .filter((i) => !term || norm(i.name).includes(term) || norm(i.category).includes(term))
       .map((i) => {
-        const stock = itemStock(i.id, data);
+        const sr = supplierRows?.get(i.id);
+        const stock = sr ? sr.available : itemStock(i.id, data);
+        const costPrice = sr ? sr.cost : i.costPrice;
         return {
           ...i,
+          costPrice,
           stock,
-          received: itemReceived(i.id, data),
+          received: sr ? sr.purchased : itemReceived(i.id, data),
           low: Number(i.lowStockAlert) > 0 && stock <= Number(i.lowStockAlert),
-          value: r2(stock * (Number(i.costPrice) || 0)),
+          value: sr ? sr.value : r2(stock * (Number(costPrice) || 0)),
         };
       })
       .sort((a, b) => (b.low ? 1 : 0) - (a.low ? 1 : 0) || a.name.localeCompare(b.name));
-  }, [data, q, category, showArchived]);
+  }, [data, q, showArchived, supplierRows]);
 
 
   // Items with no stock live on their own page (Sold Out). This page lists what
@@ -204,9 +215,9 @@ export default function Items() {
       <PageHead title="Items"
                 subtitle={`${available.length} ${showArchived ? 'archived' : 'in stock'} · ${money(availableValue)} stock value at cost`}>
         <SearchBar value={q} onChange={setQ} placeholder="Search items…" />
-        <Select value={category} onChange={(e) => setCategory(e.target.value)} style={{ width: 150 }}>
-          <option value="all">All categories</option>
-          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+        <Select value={supplier} onChange={(e) => setSupplier(e.target.value)} style={{ width: 160 }}>
+          <option value="all">All suppliers</option>
+          {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </Select>
         <Button onClick={() => setShowArchived((s) => !s)}>
           {showArchived ? 'Show active' : 'Show archived'}
@@ -221,7 +232,13 @@ export default function Items() {
       </PageHead>
 
       <Card tight>
-        {!available.length ? (
+        {!available.length && supplier !== 'all' ? (
+          <Empty icon={Package}
+                 title={q ? 'No matching items' : 'No stock from this supplier'}
+                 message={q ? `Nothing matches "${q}".`
+                   : `${suppliers.find((s) => s.id === supplier)?.name || 'This supplier'} has no items in stock yet. Items appear here once you record a purchase from them.`}
+                 action={<Button onClick={() => nav(`/supplier/${supplier}`)}>Open supplier</Button>} />
+        ) : !available.length ? (
           <Empty icon={Package} title={q ? 'No matching items' : (soldOutCount && !showArchived ? 'Nothing in stock' : 'No items yet')}
                  message={q ? `Nothing matches "${q}".` : (soldOutCount && !showArchived ? `All ${soldOutCount} items are sold out — see the Sold Out page.` : 'Add items to start building bills.')}
                  action={!q ? <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add your first item</Button> : null} />

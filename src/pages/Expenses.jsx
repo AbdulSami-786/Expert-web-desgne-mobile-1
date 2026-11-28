@@ -20,7 +20,6 @@ export default function Expenses() {
   const { data, settings, toast, mutate, isAdmin } = useApp();
   const [deleting, setDeleting] = useState(null);
   const [q, setQ] = useState('');
-  const [category, setCategory] = useState('all');
   const [preset, setPreset] = useState('month');
   const [custom, setCustom] = useState({ from: '', to: '' });
   const [adding, setAdding] = useState(false);
@@ -44,10 +43,9 @@ export default function Expenses() {
     const term = norm(q);
     return data.expenses
       .filter((e) => inRange(e.date, range.from, range.to))
-      .filter((e) => category === 'all' || e.category === category)
       .filter((e) => !term || norm(e.category).includes(term) || norm(e.note).includes(term))
       .sort((a, b) => new Date(b.date) - new Date(a.date));
-  }, [data.expenses, q, category, range]);
+  }, [data.expenses, q, range]);
 
   const total = useMemo(() => r2(rows.reduce((s, e) => s + (Number(e.amount) || 0), 0)), [rows]);
 
@@ -107,10 +105,6 @@ export default function Expenses() {
     <>
       <PageHead title="Expenses" subtitle={`${rows.length} entries · ${money(total)} in the selected period`}>
         <SearchBar value={q} onChange={setQ} placeholder="Search category or note…" />
-        <Select value={category} onChange={(e) => setCategory(e.target.value)} style={{ width: 150 }}>
-          <option value="all">All categories</option>
-          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-        </Select>
         <Button icon={Download} onClick={onExcel}>Excel</Button>
         <Button icon={Printer} onClick={onPDF} disabled={!rows.length}>PDF</Button>
         <Button icon={Tag} onClick={() => setManagingCats(true)}>Add Category</Button>
@@ -125,7 +119,7 @@ export default function Expenses() {
         <Card tight>
           {!rows.length ? (
             <Empty icon={Wallet} title="No expenses recorded"
-                   message={q || category !== 'all' ? 'Try a different filter or period.' : 'Log rent, utilities, transport and other running costs here.'}
+                   message={q ? 'Try a different filter or period.' : 'Log rent, utilities, transport and other running costs here.'}
                    action={<Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add expense</Button>} />
           ) : (
             <>
