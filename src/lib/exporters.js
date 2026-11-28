@@ -216,16 +216,15 @@ function receiptCss(widthMm, { pageMm = widthMm } = {}) {
     color: #000; background: #fff;
     width: ${pageMm}mm; margin: 0; padding: ${fitted ? '0 1.5mm' : '0'};
     font-size: ${px(15)}; line-height: 1.45;
-    /* Bold throughout — thermal heads under-burn thin strokes, so regular
-       weight prints grey and faded, especially on a worn roll. */
-    font-weight: 800;
-    -webkit-text-stroke: 0.35px #000;
+    /* One weight (500) throughout the whole slip. */
+    font-weight: 500;
   }
   /* Thermal printers render grey as a dither pattern that reads as smudged
      dirt, so everything is pure black and borders are dashed rules. */
+  strong, b { font-weight: 500; }
   .center { text-align: center; }
   .logo { display: block; margin: 0 auto 3px; width: ${Math.round(widthMm * 0.34)}mm; height: auto; }
-  .shop { font-size: ${px(20)}; font-weight: 700; letter-spacing: .02em; word-break: break-word; }
+  .shop { font-size: ${px(20)}; font-weight: 500; letter-spacing: .02em; word-break: break-word; }
   /* Secondary lines stay bold like everything else; they are set apart by
      size alone, since weight is no longer available to distinguish them. */
   .sub { font-size: ${px(13.5)}; }
@@ -236,7 +235,7 @@ function receiptCss(widthMm, { pageMm = widthMm } = {}) {
   /* Item: name on its own line, then the arithmetic indented under it. Long
      item names therefore never push the amount off the paper. */
   .li { margin: 6px 0; }
-  .li .nm { font-weight: 700; }
+  .li .nm { font-weight: 500; }
   /* Indent trimmed 5mm -> 3mm: at 13px the wider indent left too little room
      for the amount, which is the number that must never wrap. */
   .li .calc { display: flex; justify-content: space-between; gap: 4px; padding-left: ${widthMm < 60 ? 1.5 : 3}mm; }
@@ -244,9 +243,9 @@ function receiptCss(widthMm, { pageMm = widthMm } = {}) {
   .li .dlv { padding-left: ${widthMm < 60 ? 1.5 : 3}mm; font-size: ${px(12.5)}; }
   .tot { display: flex; justify-content: space-between; gap: 4px; }
   .tot span:last-child { white-space: nowrap; }
-  .tot.grand { font-size: ${px(18)}; font-weight: 700; }
-  .tot.due { font-weight: 700; }
-  .status { font-weight: 700; letter-spacing: .04em; }
+  .tot.grand { font-size: ${px(18)}; font-weight: 500; }
+  .tot.due { font-weight: 500; }
+  .status { font-weight: 500; letter-spacing: .04em; }
   /* Separate-invoice printing: each item's slip starts on its own page, so a
      thermal printer feeds and cuts between them. */
   /* Every slip is its own page, so the printer feeds and cuts after each one (3 bills = 3 slips).
@@ -518,6 +517,46 @@ export function printBill({ bill, lines, party, payments, settings, state, deliv
     return;
   }
   printHTML(title, [...customerHTML.map(slip), ...staffHTML.map(slip)].join(''), opts);
+}
+
+/**
+ * A closing summary (Close Today / Week / Month ...) printed as a slip in exactly the bill's format:
+ * same paper width, monospace bold type, logo + shop header, dashed rules and footer.
+ * lines: [{ label, value, sub?: boolean, strong?: boolean }]   grand: { label, value }
+ * balances: extra [{ label, value }] shown under the grand total.
+ */
+export function printClosingSlip({ title, subtitle, settings, lines = [], grand = null, balances = [] }) {
+  const widthMm = receiptWidthMm(settings);
+  const css = receiptCss(widthMm);
+  const row = (k, v, cls = '') => `<div class="kv ${cls}"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+  const body = `
+    <div class="center">
+      <img class="logo" src="${logoPrintUrl()}" alt="" />
+      <div class="shop">${escapeHTML(settings.shopName || 'Expert Webs Designs')}</div>
+      ${settings.address ? `<div class="sub">${escapeHTML(settings.address)}</div>` : ''}
+      ${settings.phone ? `<div class="sub">${escapeHTML(settings.phone)}</div>` : ''}
+    </div>
+
+    <hr/>
+    <div class="center"><span class="status">${escapeHTML(String(title).toUpperCase())}</span></div>
+    ${row('Date', escapeHTML(subtitle))}
+    <hr/>
+    ${lines.map((l) => (l.sub
+      ? `<div class="tot sub"><span>&nbsp;&nbsp;${escapeHTML(l.label)}</span><span>${escapeHTML(l.value)}</span></div>`
+      : `<div class="tot${l.strong ? ' due' : ''}"><span>${escapeHTML(l.label)}</span><span>${escapeHTML(l.value)}</span></div>`)).join('')}
+    ${grand ? `<hr/><div class="tot grand"><span>${escapeHTML(grand.label)}</span><span>${escapeHTML(grand.value)}</span></div>` : ''}
+    ${balances.map((b) => `<div class="tot due"><span>${escapeHTML(b.label)}</span><span>${escapeHTML(b.value)}</span></div>`).join('')}
+
+    <hr/>
+    <div class="center foot">
+      ${escapeHTML(settings.shopName || '')}${settings.phone ? ` · ${escapeHTML(settings.phone)}` : ''}
+    </div>`;
+  const slip = `<section class="slip">${body}</section>`;
+  if (slipsOneByOne(settings)) {
+    printSequence(title, [slip], { css, widthMm, gapMs: slipGapMs(settings), labels: [title] });
+    return;
+  }
+  printHTML(title, slip, { css, width: 380 });
 }
 
 /** Print every slip as a separate job, one after another (Settings -> Receipt printer). On unless turned off. */

@@ -32,7 +32,7 @@ function periodRange(period, custom) {
   else if (period === 'custom') return { from: custom.from || todayISO(), to: custom.to || custom.from || todayISO() };
   return { from: isoOf(start), to: isoOf(end) };
 }
-import { printReport } from '../lib/exporters';
+import { printClosingSlip } from '../lib/exporters';
 
 export default function CloseTodayModal({ open, onClose }) {
   const { data, settings, methods } = useApp();
@@ -89,21 +89,21 @@ export default function CloseTodayModal({ open, onClose }) {
   ].join('\n'), [summary, settings.shopName, spanLabel, single, periodName]);
 
   const onPrint = () => {
-    printReport({
+    // Same slip format as a bill print (paper width, type, header, rules).
+    printClosingSlip({
       title: single ? 'Daily Closing Summary' : `${periodName} Closing Summary`,
       subtitle: spanLabel,
-      shopName: settings.shopName,
-      headers: ['Item', { label: 'Amount', align: 'r' }],
-      rows: [
-        ['Bills made', summary.billCount],
-        ['Total sales', money(summary.sales)],
-        ['Collected', money(summary.collected)],
-        ...summary.byMethod.map((m) => [`   ${m.method}`, money(m.amount)]),
-        ['New credit given', money(summary.newCredit)],
-        ['Expenses', money(summary.expenses)],
-        ['Cash in hand', money(summary.cashInHand)],
+      settings,
+      lines: [
+        { label: 'Bills made', value: String(summary.billCount) },
+        { label: 'Total sales', value: money(summary.sales) },
+        { label: 'Collected', value: money(summary.collected) },
+        ...summary.byMethod.map((m) => ({ label: m.method, value: money(m.amount), sub: true })),
+        { label: 'New credit given', value: money(summary.newCredit) },
+        { label: 'Expenses', value: money(summary.expenses) },
       ],
-      totals: ['Total outstanding', money(summary.totalOutstanding)],
+      grand: { label: 'CASH IN HAND', value: money(summary.cashInHand) },
+      balances: [{ label: 'TOTAL OUTSTANDING', value: money(summary.totalOutstanding) }],
     });
   };
 
