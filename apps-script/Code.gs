@@ -75,16 +75,23 @@ var SCHEMA = {
   SupplierReturns: ['id', 'supplierId', 'purchaseBillId', 'itemId', 'qty', 'value', 'date', 'note'],
   Employees: ['id', 'name', 'phone', 'role', 'monthlySalary', 'joinDate', 'status'],
   EmployeeTransactions: ['id', 'employeeId', 'type', 'amount', 'date', 'note', 'method'],
-  Expenses: ['id', 'category', 'amount', 'date', 'note', 'method', 'linkedStockLossId'],
+  // linkedTransferId appended: the charges a vendor took on a money transfer.
+  Expenses: ['id', 'category', 'amount', 'date', 'note', 'method', 'linkedStockLossId', 'linkedTransferId'],
   // replacedQty appended: how many of the damaged goods the company changed (put back in stock).
-  StockLoss: ['id', 'itemId', 'qty', 'reason', 'estimatedValue', 'date', 'note', 'linkedExpenseId', 'replacedQty'],
+  // supplierId appended: the supplier whose stock the damaged goods came from (blank = any, oldest first).
+  StockLoss: ['id', 'itemId', 'qty', 'reason', 'estimatedValue', 'date', 'note', 'linkedExpenseId', 'replacedQty',
+              'supplierId'],
   Assets: ['id', 'name', 'value', 'date', 'note'],
   // Money the owner (or a partner) puts into the business: it counts as money IN on the chosen
   // payment method, exactly like an opening balance. The tab is created on first use.
   Investments: ['id', 'investor', 'amount', 'method', 'date', 'note'],
   // Money moved from one of the shop's own accounts to another (cash -> bank, say). It leaves
   // fromMethod and arrives in toMethod, so the shop's total never changes. Created on first use.
-  Transfers: ['id', 'fromMethod', 'toMethod', 'amount', 'date', 'note'],
+  // profit/vendorFee/partyId/billId/expenseId appended: a transfer done for a customer. `profit` is charged
+  // to them on top of `amount` (that total is their bill, `billId`); `vendorFee` is what the vendor charged,
+  // kept as an Expense (`expenseId`) paid out of fromMethod.
+  Transfers: ['id', 'fromMethod', 'toMethod', 'amount', 'date', 'note',
+              'profit', 'vendorFee', 'partyId', 'billId', 'expenseId'],
   // Mobile balance. A SIM holds a balance made of its credits (opening balance, top-ups) less its
   // debits (balance services sold). A service debit carries the billId of the bill it made, and
   // stops counting when that bill is voided or deleted. A top-up carries `method` when the money was
@@ -143,7 +150,7 @@ var NUMERIC = {
   creditLimit: 1, defaultDueDays: 1, conversionRate: 1, costPrice: 1, openingStock: 1,
   lowStockAlert: 1, price: 1, subtotal: 1, roundOff: 1, totalAmount: 1, qty: 1,
   costPriceAtSale: 1, lineTotal: 1, amount: 1, valueAdjusted: 1, applied: 1,
-  monthlySalary: 1, estimatedValue: 1, value: 1, openingBalance: 1, refundAmount: 1, salePrice: 1, replacedQty: 1
+  monthlySalary: 1, estimatedValue: 1, value: 1, openingBalance: 1, refundAmount: 1, salePrice: 1, replacedQty: 1, profit: 1, vendorFee: 1
 };
 
 /**
@@ -180,8 +187,8 @@ var BOOLEAN = { reversed: 1, restock: 1, active: 1, isAdvance: 1 };
  * missing, the link is still serving an old deployment (saving Code.gs is not enough: it needs
  * Deploy > Manage deployments > pencil > Version: New version > Deploy).
  */
-var BACKEND_VERSION = '1.13.0';
-var BACKEND_FEATURES = ['transfers', 'expenseCategories','deleteExpense', 'deleteSupplier', 'deleteChequePayment','adoptPurchases', 'addRefund', 'supplierOnBillLines', 'installPlan', 'idHints', 'deleteParty', 'deleteReturn', 'deleteBill', 'purgeEntries', 'unlinkPartySupplier', 'investments', 'deleteAsset', 'addOldSales', 'bulkCleanup', 'mistakenBill', 'mobileBalance', 'editStockLoss'];
+var BACKEND_VERSION = '1.15.0';
+var BACKEND_FEATURES = ['transfers', 'expenseCategories','deleteExpense', 'deleteSupplier', 'deleteChequePayment','adoptPurchases', 'addRefund', 'supplierOnBillLines', 'installPlan', 'idHints', 'deleteParty', 'deleteReturn', 'deleteBill', 'purgeEntries', 'unlinkPartySupplier', 'investments', 'deleteAsset', 'addOldSales', 'bulkCleanup', 'mistakenBill', 'mobileBalance', 'editStockLoss', 'transferService', 'lossSupplier'];
 
 function doGet(e) {
   return json({
@@ -210,7 +217,7 @@ var ACTING_USER = 'system';
 var REPLAY_GUARDED = {
   saveBill: 1, addPayment: 1, addReturn: 1, addRefund: 1, addAdvance: 1, savePurchase: 1,
   addEmployeeTx: 1, saveExpense: 1, saveStockLoss: 1, saveAsset: 1, saveInvestment: 1, saveTransfer: 1,
-  saveSim: 1, addSimBalance: 1, saveBalanceService: 1,
+  saveSim: 1, addSimBalance: 1, saveBalanceService: 1, saveTransferService: 1, saveStockLossFrom: 1,
   saveCheque: 1, settleParty: 1,
   savePurchaseBill: 1, adoptPurchases: 1, addSupplierPayment: 1, addSupplierReturn: 1, saveSupplier: 1,
   setOffParty: 1, addOldSales: 1, bulkCleanup: 1
@@ -397,6 +404,8 @@ function route(action, p, token) {
     case 'deleteExpense':    return deleteExpense(p);
     case 'saveStockLoss':    return saveStockLoss(p);
     case 'updateStockLoss':  return updateStockLoss(p);
+    case 'saveStockLossFrom':   return saveStockLoss(p);
+    case 'updateStockLossFrom': return updateStockLoss(p);
     case 'deleteStockLoss':  return deleteStockLoss(p);
     case 'replaceStockLoss': return replaceStockLoss(p);
     case 'saveAsset':        return saveAsset(p);
@@ -406,6 +415,7 @@ function route(action, p, token) {
     case 'saveInvestment':   return saveInvestment(p);
     case 'deleteInvestment': return deleteInvestment(p);
     case 'saveTransfer':     return saveTransfer(p);
+    case 'saveTransferService': return saveTransfer(p);
     case 'deleteTransfer':   return deleteTransfer(p);
 
     case 'saveSim':             return saveSim(p);
@@ -2104,6 +2114,10 @@ function saveBill(p) {
       var existing = getById('Bills', p.id);
       if (!existing) fail('Bill not found');
       if (existing.status === 'voided') fail('A voided bill cannot be edited');
+      if (readAll('Transfers').some(function (t) { return t.billId === p.id; })) {
+        fail('A money transfer bill cannot be edited, because the transfer was already made. ' +
+             'Delete the transfer and add it again.');
+      }
       if (readAll('SimTransactions').some(function (t) { return t.billId === p.id; })) {
         fail('A balance service bill cannot be edited, because its SIM balance was already taken. ' +
              'Void it and add the balance service again.');
@@ -4436,6 +4450,7 @@ function deleteExpense(p) {
     }
     var exp = getById('Expenses', p.id);
     if (!p.id || !exp) fail('Expense not found');
+    if (exp.linkedTransferId) fail('This is the charge paid on a money transfer. Delete the transfer instead.');
 
     var loss = null;
     readAll('StockLoss').forEach(function (l) {
@@ -4458,6 +4473,9 @@ function saveStockLoss(p) {
     if (!item) fail('Select an item');
     if (!(Number(p.qty) > 0)) fail('Quantity must be greater than zero');
     if (Number(p.estimatedValue) < 0) fail('Estimated value cannot be negative');
+    // Which supplier's stock the damaged goods came from ('' = any: the oldest purchase goes first).
+    var lossSupplier = p.supplierId || '';
+    if (lossSupplier && !getById('Suppliers', lossSupplier)) fail('Supplier not found');
     var lossId = uid('stl');
     var expId = uid('exp');
 
@@ -4469,7 +4487,8 @@ function saveStockLoss(p) {
       estimatedValue: r2(p.estimatedValue),
       date: p.date || todayISO(),
       note: p.note || '',
-      linkedExpenseId: expId
+      linkedExpenseId: expId,
+      supplierId: lossSupplier
     };
     appendRow('StockLoss', loss);
 
@@ -4520,6 +4539,10 @@ function updateStockLoss(p) {
       date: p.date || loss.date,
       note: p.note === undefined || p.note === null ? loss.note : p.note
     };
+    if (p.supplierId !== undefined) {
+      if (p.supplierId && !getById('Suppliers', p.supplierId)) fail('Supplier not found');
+      patch.supplierId = p.supplierId || '';
+    }
     updateRow('StockLoss', loss._row, patch);
     var exp = lossExpense(loss);
     if (exp) {
@@ -4751,37 +4774,149 @@ function deleteInvestment(p) {
 /**
  * Move money from one of the shop's accounts to another (cash -> bank, say). It leaves
  * `fromMethod` and arrives in `toMethod`: each account's balance changes, the total does not.
+ *
+ * Done for a customer, it also makes their bill (the amount moved plus `profit`, so it shows in Bills,
+ * their ledger and the Ledger Book), and `vendorFee` — what the vendor charged — leaves `fromMethod`
+ * as an Expense, so it comes off the profit. 'saveTransferService' is this same function under a name
+ * only a current script knows.
  */
 function saveTransfer(p) {
   return withLock(function () {
     if (!(Number(p.amount) > 0)) fail('Enter a transfer amount greater than zero');
     if (!p.fromMethod || !p.toMethod) fail('Choose the account to move the money from and to');
     if (p.fromMethod === p.toMethod) fail('Choose two different accounts');
+    var amount = r2(p.amount);
+    var profit = r2(p.profit);
+    var fee = r2(p.vendorFee);
+    if (profit < 0) fail('Profit cannot be negative');
+    if (fee < 0) fail('Charges paid to the vendor cannot be negative');
+    var party = p.partyId ? getById('Parties', p.partyId) : null;
+    if (p.partyId && !party) fail('Customer not found');
+    if (profit > 0 && !party) fail('Select the customer the profit is charged to');
+    var total = r2(amount + profit);
+    var paid = party ? r2(p.paidAmount) : 0;
+    if (paid < 0 || paid > total + 0.004) fail('Amount received must be between 0 and ' + total);
+    if (paid > 0 && (!p.method || p.method === 'Cheque' || allMethodNames().indexOf(p.method) < 0)) {
+      fail('Choose the payment method the customer paid with');
+    }
+
     var rec = {
       id: uid('trf'),
       fromMethod: p.fromMethod,
       toMethod: p.toMethod,
-      amount: r2(p.amount),
+      amount: amount,
       date: p.date || todayISO(),
-      note: p.note || ''
+      note: p.note || '',
+      profit: profit,
+      vendorFee: fee,
+      partyId: party ? party.id : '',
+      billId: '',
+      expenseId: ''
     };
+    if (fee > 0) {
+      var exp = {
+        id: uid('exp'), category: 'Transfer Charges', amount: fee, date: rec.date,
+        note: 'Charges on transfer ' + rec.fromMethod + ' to ' + rec.toMethod, method: rec.fromMethod,
+        linkedStockLossId: '', linkedTransferId: rec.id
+      };
+      appendRow('Expenses', exp);
+      rec.expenseId = exp.id;
+    }
+    var bill = null;
+    if (party) {
+      bill = createServiceBill({
+        party: party, itemId: 'itm_moneytransfer', itemName: 'Money Transfer', total: total, cost: amount,
+        date: rec.date,
+        note: 'Money transfer — ' + rec.fromMethod + ' to ' + rec.toMethod + (rec.note ? ' — ' + rec.note : ''),
+        paid: paid, method: p.method, payNote: 'Money transfer'
+      });
+      rec.billId = bill.id;
+    }
     appendRow('Transfers', rec);
     logActivity('transfer', rec.id, 'create',
-      'Transfer ' + rec.amount + ' from ' + rec.fromMethod + ' to ' + rec.toMethod);
+      'Transfer ' + rec.amount + ' from ' + rec.fromMethod + ' to ' + rec.toMethod +
+      (party ? ' for ' + party.name + ' (profit ' + profit + ', bill ' + bill.billNo + ')' : '') +
+      (fee > 0 ? ', vendor charges ' + fee : ''));
     return rec;
   });
 }
 
-/** Undo a transfer that was entered by mistake. */
+/**
+ * Undo a transfer that was entered by mistake. The customer's bill goes with it (voided, so the number
+ * stays in the history); money already paid on it must be reversed first, as for any bill.
+ */
 function deleteTransfer(p) {
   return withLock(function () {
     var t = getById('Transfers', p.id);
     if (!t) fail('Transfer not found');
+    var bill = t.billId ? getById('Bills', t.billId) : null;
+    if (bill && bill.status !== 'voided') {
+      var livePaid = 0;
+      readAll('Payments').forEach(function (x) {
+        if (x.billId === bill.id && !x.reversed) livePaid += Number(x.amount) || 0;
+      });
+      if (r2(livePaid) > 0.004) {
+        fail('Bill ' + bill.billNo + ' has ' + r2(livePaid).toFixed(2) + ' paid against it. ' +
+             'Reverse its payments first, then delete the transfer.');
+      }
+      updateRow('Bills', bill._row, { status: 'voided', voidReason: 'Transfer deleted', voidedAt: nowISO() });
+    }
+    readAll('Expenses').forEach(function (e) {
+      if (String(e.linkedTransferId) === String(t.id) || String(e.id) === String(t.expenseId)) {
+        deleteRowById('Expenses', e.id);
+      }
+    });
     deleteRowById('Transfers', p.id);
     logActivity('transfer', p.id, 'delete',
       'Deleted transfer of ' + t.amount + ' (' + t.fromMethod + ' to ' + t.toMethod + ')', t, null);
     return { ok: true };
   });
+}
+
+/**
+ * A bill for a service sold to a customer (balance, a money transfer): one line on a hidden item that
+ * is not stock, `total` charged and `cost` as what it cost the shop, so the profit report sees the
+ * difference. `paid` is recorded as a payment on the spot.
+ */
+function createServiceBill(o) {
+  if (!getById('Items', o.itemId)) {
+    // Not stock and never offered on New Bill: archived keeps it out of every list.
+    appendRow('Items', {
+      id: o.itemId, name: o.itemName, baseUnit: 'Piece', altUnit: '', conversionRate: 0,
+      category: 'Service', costPrice: 0, lastPurchaseDate: '', openingStock: 0, lowStockAlert: 0,
+      status: 'archived'
+    });
+  }
+  var bill = {
+    id: uid('bil'),
+    billNo: nextBillNo(),
+    partyId: o.party.id,
+    date: o.date,
+    subtotal: o.total,
+    roundOff: 0,
+    totalAmount: o.total,
+    status: 'due',
+    dueDate: addDaysISO(o.date, readSettings().defaultCreditDays),
+    note: o.note,
+    createdAt: nowISO(),
+    voidReason: '',
+    voidedAt: '',
+    delivery: 'delivered',
+    deliveredAt: nowISO(),
+    installPlan: ''
+  };
+  appendRow('Bills', bill);
+  appendRow('BillItems', {
+    id: uid('bli'), billId: bill.id, itemId: o.itemId, qty: 1, unit: 'Piece', price: o.total,
+    costPriceAtSale: o.cost, lineTotal: o.total, deliveredQty: 1, supplierId: ''
+  });
+  if (o.paid > 0) {
+    appendRow('Payments', {
+      id: uid('pay'), billId: bill.id, partyId: o.party.id, method: o.method, amount: o.paid, date: o.date,
+      note: o.payNote, reversed: false, reversedAt: '', reverseReason: '', isAdvance: false
+    });
+  }
+  return bill;
 }
 
 /* ==========================================================================
@@ -4922,50 +5057,17 @@ function saveBalanceService(p) {
       fail('Choose the payment method the customer paid with');
     }
 
-    if (!getById('Items', BALANCE_ITEM_ID)) {
-      // Not stock and never offered on New Bill: archived keeps it out of every list.
-      appendRow('Items', {
-        id: BALANCE_ITEM_ID, name: 'Mobile Balance', baseUnit: 'Piece', altUnit: '', conversionRate: 0,
-        category: 'Service', costPrice: 0, lastPurchaseDate: '', openingStock: 0, lowStockAlert: 0,
-        status: 'archived'
-      });
-    }
-
     var date = p.date || todayISO();
     var simLabel = sim.name + (sim.number ? ' ' + sim.number : '');
-    var bill = {
-      id: uid('bil'),
-      billNo: nextBillNo(),
-      partyId: party.id,
-      date: date,
-      subtotal: total,
-      roundOff: 0,
-      totalAmount: total,
-      status: 'due',
-      dueDate: p.dueDate || addDaysISO(date, readSettings().defaultCreditDays),
+    var bill = createServiceBill({
+      party: party, itemId: BALANCE_ITEM_ID, itemName: 'Mobile Balance', total: total, cost: amount, date: date,
       note: 'Balance service — SIM ' + simLabel + (p.note ? ' — ' + p.note : ''),
-      createdAt: nowISO(),
-      voidReason: '',
-      voidedAt: '',
-      delivery: 'delivered',
-      deliveredAt: nowISO(),
-      installPlan: ''
-    };
-    appendRow('Bills', bill);
-    appendRow('BillItems', {
-      id: uid('bli'), billId: bill.id, itemId: BALANCE_ITEM_ID, qty: 1, unit: 'Piece', price: total,
-      costPriceAtSale: amount, lineTotal: total, deliveredQty: 1, supplierId: ''
+      paid: paid, method: p.method, payNote: 'Balance service'
     });
     appendRow('SimTransactions', {
       id: uid('stx'), simId: sim.id, type: 'debit', amount: amount, date: date, note: '',
       source: 'service', billId: bill.id, method: '', createdAt: nowISO()
     });
-    if (paid > 0) {
-      appendRow('Payments', {
-        id: uid('pay'), billId: bill.id, partyId: party.id, method: p.method, amount: paid, date: date,
-        note: 'Balance service', reversed: false, reversedAt: '', reverseReason: '', isAdvance: false
-      });
-    }
     logActivity('bill', bill.id, 'create',
       'Balance service ' + amount + ' (profit ' + profit + ') for ' + party.name + ' from SIM "' + sim.name +
       '" — Bill ' + bill.billNo);

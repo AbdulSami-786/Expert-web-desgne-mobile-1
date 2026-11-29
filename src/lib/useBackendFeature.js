@@ -17,7 +17,9 @@ const PROBES = {
   purgeEntries: () => api.purgeEntries('', ''),
   saveTransfer: () => api.saveTransfer({}),
   saveSim: () => api.saveSim({}),
+  saveTransferService: () => api.saveTransferService({}),
   updateStockLoss: () => api.updateStockLoss({}),
+  updateStockLossFrom: () => api.updateStockLoss({ supplierId: 'probe' }),
   bulkCleanup: () => api.bulkCleanup({}),
 };
 

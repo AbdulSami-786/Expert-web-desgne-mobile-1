@@ -640,8 +640,14 @@ export function supplierStockRows(supplierId, {
       if (sid) soldBy[sid] = (soldBy[sid] || 0) - q;
       else poolOut -= q;
     });
-    const lost = stockLoss.filter((l) => l.itemId === itemId)
-      .reduce((s, l) => s + (Number(l.qty) || 0), 0);
+    // A loss that names a supplier comes off THAT supplier's stock, like a sale line that names one;
+    // a loss that does not goes into the shared pool, handed out oldest-purchase-first.
+    let lost = 0;
+    stockLoss.filter((l) => l.itemId === itemId).forEach((l) => {
+      const q = Number(l.qty) || 0;
+      if (l.supplierId) soldBy[l.supplierId] = (soldBy[l.supplierId] || 0) + q;
+      else lost += q;
+    });
 
     const takenBy = {};
     // 1) Named-supplier sales leave that supplier's own lines, oldest first.
@@ -1077,6 +1083,22 @@ export function liveSimTx(simTx = [], bills = []) {
 /** Ids of the bills that are balance services. */
 export function balanceBillIds(simTx = []) {
   return new Set(simTx.filter((t) => t.source === 'service' && t.billId).map((t) => t.billId));
+}
+
+/** The hidden item a money-transfer bill line points at (like BALANCE_ITEM_ID: a service, not stock). */
+export const TRANSFER_ITEM_ID = 'itm_moneytransfer';
+
+/** Hidden service items: never listed as stock, never offered on New Bill. */
+export const isServiceItem = (id) => id === BALANCE_ITEM_ID || id === TRANSFER_ITEM_ID;
+
+/**
+ * Bills made by a service (balance sold, or a money transfer done for a customer). They have nothing
+ * to deliver or return, and are voided rather than edited because the money moves are tied to them.
+ */
+export function serviceBillIds({ simTx = [], transfers = [] } = {}) {
+  const out = balanceBillIds(simTx);
+  transfers.forEach((t) => { if (t.billId) out.add(t.billId); });
+  return out;
 }
 
 /** Credit, debit and balance for every SIM (archived ones last). */

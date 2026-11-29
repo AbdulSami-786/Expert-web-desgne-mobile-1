@@ -20,6 +20,7 @@ import Cheques      from './pages/Cheques';
 import Employees    from './pages/Employees';
 import EmployeeLedger from './pages/EmployeeLedger';
 import Expenses     from './pages/Expenses';
+import Payroll      from './pages/Payroll';
 import StockLoss    from './pages/StockLoss';
 import Purchases    from './pages/Purchases';
 import Suppliers    from './pages/Suppliers';
@@ -82,6 +83,7 @@ function Router() {
         <Route path="employees"         element={<Employees />} />
         <Route path="employee/:id"      element={<EmployeeLedger />} />
         <Route path="expenses"          element={<Expenses />} />
+        <Route path="payroll"           element={<Payroll />} />
         <Route path="stock-loss"        element={<StockLoss />} />
         <Route path="purchases"         element={<Purchases />} />
         <Route path="suppliers"         element={<Suppliers />} />

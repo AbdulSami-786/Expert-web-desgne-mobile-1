@@ -613,10 +613,13 @@ export const api = {
 
   // Expenses / stock loss / assets
   saveExpense:    (e)           => call('saveExpense', e),
-  saveStockLoss:  (l)           => call('saveStockLoss', l),
+  saveStockLoss:  (l)           => call(l.supplierId ? 'saveStockLossFrom' : 'saveStockLoss', l),
   // Edit / delete a damaged-stock entry (its stock goes back on the shelf), and "the company changed
   // some of it": { id, qty } puts that many back. Direct to the Sheet (an old script says so at once).
-  updateStockLoss: (l)          => call('updateStockLoss', l),
+  // Naming a supplier (so the loss comes off THAT supplier's stock) goes under a name only a current
+  // Sheet script knows: an old one refuses it instead of quietly dropping the supplier.
+  updateStockLoss: ({ hadSupplier, ...l }) =>
+    call(l.supplierId || hadSupplier ? 'updateStockLossFrom' : 'updateStockLoss', l),
   deleteStockLoss: (id)         => call('deleteStockLoss', { id }),
   replaceStockLoss: (id, qty)   => call('replaceStockLoss', { id, qty }),
   saveAsset:      (a)           => call('saveAsset', a),
@@ -626,6 +629,11 @@ export const api = {
   deleteInvestment: (id)        => call('deleteInvestment', { id }),
   // Transfers — money moved from one of the shop's accounts to another (net zero overall)
   saveTransfer:     (t)         => call('saveTransfer', t),
+  // A transfer with a customer, the profit charged to them and/or charges paid to the vendor:
+  // { fromMethod, toMethod, amount, date, note, partyId, profit, vendorFee, paidAmount, method }.
+  // Its own action (not optimistic) so an out-of-date Sheet script refuses it instead of quietly
+  // saving a plain transfer without the customer's bill and the charges.
+  saveTransferService: (t)    => call('saveTransferService', t),
   deleteTransfer:   (id)        => call('deleteTransfer', { id }),
   // Mobile balance. Not in OPTIMISTIC on purpose: an older Sheet script would accept the instant
   // save, then drop it, so these go straight to the Sheet and an outdated script says so at once.

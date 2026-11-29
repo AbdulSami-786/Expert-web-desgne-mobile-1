@@ -13,7 +13,7 @@ import {
   ClipboardList, UserCog, CreditCard, Boxes, ShoppingCart, Building2,
   Settings as SettingsIcon, LogOut, Download, CalendarCheck, Plus,
   CalendarClock, PiggyBank, MoreHorizontal, WifiOff, RefreshCw, ScrollText, Truck, ShieldCheck, Lock, PackageX, ListChecks,
-  Smartphone, Send,
+  Smartphone, Send, Banknote,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Toasts, Button, Skeleton, Empty } from '../ui';
@@ -49,6 +49,7 @@ const NAV = [
       { to: '/cheques',    icon: CreditCard, label: 'Cheques' },
       { to: '/accounts',   icon: Landmark,   label: 'Accounts' },
       { to: '/expenses',   icon: Wallet,     label: 'Expenses' },
+      { to: '/payroll',    icon: Banknote,   label: 'Payroll' },
       { to: '/assets',     icon: Building2,  label: 'Assets' },
       { to: '/investments',icon: PiggyBank,  label: 'Investments' },
     ],

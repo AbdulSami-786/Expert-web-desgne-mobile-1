@@ -14,7 +14,7 @@ import {
 } from '../components/ui';
 import OutdatedBackend from '../components/OutdatedBackend';
 import { useBackendFeature } from '../lib/useBackendFeature';
-import { rangeFor, inRange, itemStock } from '../lib/calc';
+import { rangeFor, inRange, itemStock, stockBySupplier } from '../lib/calc';
 import { money, fmtDate, norm, todayISO, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
@@ -139,7 +139,14 @@ export default function StockLoss() {
                     {rows.map((l) => (
                       <tr key={l.id}>
                         <td className="nowrap">{fmtDate(l.date)}</td>
-                        <td style={{ fontWeight: 500 }}>{l.item?.name || 'Item'}</td>
+                        <td style={{ fontWeight: 500 }}>
+                          {l.item?.name || 'Item'}
+                          {l.supplierId && (
+                            <div className="small muted" style={{ fontWeight: 400 }}>
+                              from {(data.suppliers || []).find((x) => x.id === l.supplierId)?.name || 'supplier'}
+                            </div>
+                          )}
+                        </td>
                         <td className="r">{qtyLabel(l)}</td>
                         <td><Pill status={l.reason === 'Expired' ? 'partial' : 'due'} label={l.reason} /></td>
                         <td className="small muted">{l.note || '—'}</td>
@@ -216,13 +223,15 @@ export default function StockLoss() {
 }
 
 const blankLoss = () => ({
-  itemId: '', qty: '', reason: 'Damaged', estimatedValue: '', date: todayISO(), note: '',
+  itemId: '', qty: '', reason: 'Damaged', estimatedValue: '', date: todayISO(), note: '', supplierId: '',
 });
 
 /** Log a new entry, or (with `loss`) edit one. Lowering the quantity of an entry puts the rest back in stock. */
 function StockLossModal({ open, onClose, loss = null }) {
   const { data, activeItems, mutate } = useApp();
   const support = useBackendFeature('updateStockLoss', open && Boolean(loss));
+  // Naming a supplier needs the current Sheet script (see api.js).
+  const supSupport = useBackendFeature('updateStockLossFrom', open);
   const [f, setF] = useState(blankLoss);
   const [busy, setBusy] = useState(false);
   const editing = Boolean(loss);
@@ -233,7 +242,7 @@ function StockLossModal({ open, onClose, loss = null }) {
     setF(loss ? {
       itemId: loss.itemId, qty: String(loss.qty), reason: loss.reason || 'Damaged',
       estimatedValue: String(loss.estimatedValue ?? ''), date: String(loss.date || todayISO()).slice(0, 10),
-      note: loss.note || '',
+      note: loss.note || '', supplierId: loss.supplierId || '',
     } : blankLoss());
   }, [open, loss]);
 
@@ -242,7 +251,23 @@ function StockLossModal({ open, onClose, loss = null }) {
   const stock = f.itemId ? r2(itemStock(f.itemId, data) + (editing ? Number(loss.qty) || 0 : 0)) : null;
   const restock = editing && Number(f.qty) >= 0 && Number(f.qty) < Number(loss.qty)
     ? r2(Number(loss.qty) - Number(f.qty)) : 0;
-  const outdated = editing && support.state === 'old';
+  const outdated = (editing && support.state === 'old') || (Boolean(f.supplierId) && supSupport.state === 'old');
+
+  // The suppliers that still hold this item, with how much each has: the loss comes off one of them.
+  const heldBy = useMemo(() => (f.itemId ? (stockBySupplier(data).get(f.itemId) || []) : []), [data, f.itemId]);
+  const supplierChoices = useMemo(() => {
+    const list = heldBy.map((h) => ({ value: h.supplierId, label: `${h.name} — ${h.available} in stock` }));
+    // An entry already tied to a supplier that has nothing left still shows it.
+    if (f.supplierId && !list.some((o) => o.value === f.supplierId)) {
+      const sup = (data.suppliers || []).find((x) => x.id === f.supplierId);
+      list.push({ value: f.supplierId, label: `${sup?.name || 'Supplier'} — none in stock` });
+    }
+    return [{ value: '', label: 'Any supplier (oldest purchase first)' }, ...list];
+  }, [heldBy, f.supplierId, data.suppliers]);
+  const supplierHas = f.supplierId
+    ? r2((heldBy.find((h) => h.supplierId === f.supplierId)?.available || 0)
+        + (editing && loss.supplierId === f.supplierId ? Number(loss.qty) || 0 : 0))
+    : null;
 
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
 
@@ -251,6 +276,8 @@ function StockLossModal({ open, onClose, loss = null }) {
     const it = data.items.find((x) => x.id === id);
     setF((x) => ({
       ...x, itemId: id,
+      // When only one supplier holds the item, the loss comes off theirs.
+      supplierId: (() => { const h = stockBySupplier(data).get(id) || []; return h.length === 1 ? h[0].supplierId : ''; })(),
       estimatedValue: x.qty && it ? String(r2(Number(x.qty) * Number(it.costPrice || 0))) : x.estimatedValue,
     }));
   };
@@ -264,6 +291,7 @@ function StockLossModal({ open, onClose, loss = null }) {
   };
 
   const overStock = stock !== null && Number(f.qty) > stock;
+  const overSupplier = supplierHas !== null && Number(f.qty) > supplierHas;
 
   const submit = async () => {
     if (busy) return; // guard: block a duplicate submit while saving
@@ -272,14 +300,17 @@ function StockLossModal({ open, onClose, loss = null }) {
     try {
       if (editing) {
         await mutate(() => api.updateStockLoss({
-          id: loss.id, qty: Number(f.qty), reason: f.reason,
+          id: loss.id, qty: Number(f.qty), reason: f.reason, supplierId: f.supplierId,
+          hadSupplier: Boolean(loss.supplierId),
           estimatedValue: Number(f.estimatedValue) || 0, date: f.date, note: f.note,
         }), restock ? `Entry updated — ${restock} put back in stock` : 'Entry updated');
       } else {
         await mutate(() => api.saveStockLoss({
-          itemId: f.itemId, qty: Number(f.qty), reason: f.reason,
+          itemId: f.itemId, qty: Number(f.qty), reason: f.reason, supplierId: f.supplierId,
           estimatedValue: Number(f.estimatedValue) || 0, date: f.date, note: f.note,
-        }), 'Stock loss logged and expense created');
+        }), f.supplierId
+          ? 'Stock loss logged — cut from the item and the supplier’s stock'
+          : 'Stock loss logged and expense created');
         setF(blankLoss());
       }
       onClose();
@@ -297,7 +328,10 @@ function StockLossModal({ open, onClose, loss = null }) {
                </Button>
              </>
            }>
-      {outdated && <OutdatedBackend what="editing damaged stock" onRecheck={support.recheck} />}
+      {outdated && (
+        <OutdatedBackend what={f.supplierId ? 'cutting damaged stock from a supplier' : 'editing damaged stock'}
+                         onRecheck={() => { support.recheck(); supSupport.recheck(); }} />
+      )}
       <Field label="Item"
              hint={stock !== null ? `${editing ? 'Available to this entry' : 'Current stock'}: ${stock} ${item?.baseUnit || ''}` : undefined}>
         {editing ? (
@@ -309,6 +343,14 @@ function StockLossModal({ open, onClose, loss = null }) {
                    placeholder="Search item…" autoFocus />
         )}
       </Field>
+
+      {f.itemId && (
+        <Field label="Supplier"
+               hint="Whose stock the damaged goods came from — it is cut from that supplier's stock as well as the item's"
+               error={!overStock && overSupplier ? `This supplier only has ${supplierHas} ${item?.baseUnit || ''}` : ''}>
+          <Select value={f.supplierId} onChange={set('supplierId')} options={supplierChoices} />
+        </Field>
+      )}
 
       <div className="form-grid">
         <Field label="Quantity lost"
@@ -346,7 +388,7 @@ function StockLossModal({ open, onClose, loss = null }) {
             </>
           ) : (
             <>
-              Saving reduces this item's stock and creates a matching
+              Saving reduces this item's stock{f.supplierId ? ' (and that supplier’s)' : ''} and creates a matching
               <strong> Stock Loss </strong> entry in Expenses automatically.
             </>
           )}

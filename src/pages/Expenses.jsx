@@ -1,7 +1,7 @@
 // Expenses (FR-34) — general business expenses, plus linked Stock Loss entries
 // that arrive automatically from the Damaged Stock page (FR-36).
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Plus, Wallet, Download, Link2, Save, Trash2, Tag, X, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import api from '../lib/api';
@@ -325,12 +325,17 @@ function CategoryModal({ open, onClose, custom, builtIn, used }) {
   );
 }
 
-function ExpenseModal({ open, onClose, categories }) {
+/** Add an expense. `defaultCategory` / `defaultDate` preset the form (Payroll opens it for a month's bill). */
+export function ExpenseModal({ open, onClose, categories, defaultCategory = 'Rent', defaultDate = '' }) {
   const { methods, mutate } = useApp();
-  const [f, setF] = useState({
-    category: 'Rent', amount: '', date: todayISO(), method: 'Cash', note: '',
+  const blank = () => ({
+    category: defaultCategory, amount: '', date: defaultDate || todayISO(), method: 'Cash', note: '',
   });
+  const [f, setF] = useState(blank);
   const [busy, setBusy] = useState(false);
+
+  // Each time it opens, start from the preset.
+  useEffect(() => { if (open) setF(blank()); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [open, defaultCategory, defaultDate]);
 
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
 
@@ -343,7 +348,7 @@ function ExpenseModal({ open, onClose, categories }) {
         category: f.category, amount: Number(f.amount), date: f.date,
         method: f.method, note: f.note,
       }), 'Expense recorded');
-      setF({ category: 'Rent', amount: '', date: todayISO(), method: 'Cash', note: '' });
+      setF(blank());
       onClose();
     } catch { /* toast shown */ } finally { setBusy(false); }
   };

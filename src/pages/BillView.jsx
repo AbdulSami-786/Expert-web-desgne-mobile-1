@@ -18,7 +18,7 @@ import DeleteBillModal from '../components/forms/DeleteBillModal';
 import RefundModal from '../components/forms/RefundModal';
 import LineDeliveryModal, { DeliveredCount } from '../components/forms/LineDeliveryModal';
 import {
-  deriveBills, billDelivery, lineDeliveredQty, installmentStatus, partyUnappliedCredit, balanceBillIds,
+  deriveBills, billDelivery, lineDeliveredQty, installmentStatus, partyUnappliedCredit, serviceBillIds,
 } from '../lib/calc';
 import { money, fmtDate, fmtDateTime, waLink, totalQtyLabel, r2 } from '../lib/format';
 import { printBill, downloadBillPDF } from '../lib/exporters';
@@ -50,9 +50,9 @@ export default function BillView() {
   const [separate, setSeparate] = useState(false);
 
   const bill =data.bills.find((b) => b.id === id);
-  // A balance service: SIM balance sold to a customer. Nothing to deliver or return, and its SIM debit
-  // is tied to the amount, so it is voided and re-entered rather than edited.
-  const isBalance = useMemo(() => balanceBillIds(data.simTx || []).has(id), [data.simTx, id]);
+  // A balance service or a money transfer done for a customer. Nothing to deliver or return, and the money
+  // moves are tied to the amount, so it is voided and re-entered rather than edited.
+  const isBalance = useMemo(() => serviceBillIds(data).has(id), [data, id]);
   // Derived with the party's other bills, so money overpaid elsewhere that
   // settles this bill shows here exactly as it does on the ledger.
   const state = useMemo(() => (bill

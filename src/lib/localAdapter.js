@@ -9,7 +9,7 @@ import { CONFIG, DEFAULT_METHODS } from './config';
 import { uid, todayISO, r2, addDays, captureIds } from './format';
 import {
   billTotals, billState, billPaymentRoom, lineDeliveredQty, lineReceivedQty, supplierBalance,
-  partyDeletePlan, supplierDeletePlan, billDeletePlan, purgePlan, simBalance, BALANCE_ITEM_ID,
+  partyDeletePlan, supplierDeletePlan, billDeletePlan, purgePlan, simBalance, BALANCE_ITEM_ID, TRANSFER_ITEM_ID,
 } from './calc';
 
 const DB_KEY = 'ewd_db_v1';
@@ -371,6 +371,40 @@ function nextBillNo(d) {
   d.billCounter = d.billCounter || {};
   d.billCounter[year] = (d.billCounter[year] || 0) + 1;
   return `${year}-${String(d.billCounter[year]).padStart(4, '0')}`;
+}
+
+/**
+ * A bill for a service sold to a customer (balance, a money transfer): one line on a hidden item that
+ * is not stock, `total` charged and `cost` as what it cost the shop, so the profit report sees the
+ * difference. `paid` is recorded as a payment on the spot.
+ */
+function createServiceBill(d, { party, itemId, itemName, total, cost, date, note, paid, method, payNote }) {
+  if (!d.items.some((x) => x.id === itemId)) {
+    // Not stock and never offered on New Bill: archived keeps it out of every list.
+    d.items.push({
+      id: itemId, name: itemName, baseUnit: 'Piece', altUnit: '', conversionRate: 0,
+      category: 'Service', costPrice: 0, lastPurchaseDate: '', openingStock: 0, lowStockAlert: 0,
+      status: 'archived',
+    });
+  }
+  const bill = {
+    id: uid('bil'), billNo: nextBillNo(d), partyId: party.id, date,
+    subtotal: total, roundOff: 0, totalAmount: total, status: 'due',
+    dueDate: addDays(date, d.settings.defaultCreditDays),
+    note, createdAt: new Date().toISOString(), delivery: 'delivered', installPlan: '',
+  };
+  d.bills.push(bill);
+  d.billItems.push({
+    id: uid('bli'), billId: bill.id, itemId, qty: 1, unit: 'Piece', price: total,
+    costPriceAtSale: cost, lineTotal: total, deliveredQty: 1, supplierId: '',
+  });
+  if (paid > 0) {
+    d.payments.push({
+      id: uid('pay'), billId: bill.id, partyId: party.id, method, amount: paid,
+      date, note: payNote, reversed: false,
+    });
+  }
+  return bill;
 }
 
 /**
@@ -1014,6 +1048,10 @@ async function perform(action, payload = {}) {
         if (d.simTx.some((t) => t.billId === b.id)) {
           throw new Error('A balance service bill cannot be edited, because its SIM balance was already taken. '
             + 'Void it and add the balance service again.');
+        }
+        if (d.transfers.some((t) => t.billId === b.id)) {
+          throw new Error('A money transfer bill cannot be edited, because the transfer was already made. '
+            + 'Delete the transfer and add it again.');
         }
 
         // Editing a bill down below what has already been paid would leave the
@@ -2465,6 +2503,7 @@ async function perform(action, payload = {}) {
       }
       const exp = d.expenses.find((x) => x.id === payload.id);
       if (!exp) throw new Error('Expense not found');
+      if (exp.linkedTransferId) throw new Error('This is the charge paid on a money transfer. Delete the transfer instead.');
       const loss = d.stockLoss.find((l) => l.id === exp.linkedStockLossId || l.linkedExpenseId === exp.id);
       d.expenses = d.expenses.filter((x) => x.id !== exp.id);
       if (loss) d.stockLoss = d.stockLoss.filter((l) => l.id !== loss.id);
@@ -2475,11 +2514,15 @@ async function perform(action, payload = {}) {
       return { ok: true, stockLoss: Boolean(loss) };
     }
 
-    case 'saveStockLoss': {
+    case 'saveStockLoss':
+    case 'saveStockLossFrom': {        // same action; the second name is one only a current Sheet script knows
       // Creates the loss log AND a linked Expense entry, no double entry (FR-36)
       const l = payload;
       const item = d.items.find((x) => x.id === l.itemId);
       if (!item) throw new Error('Select an item');
+      // Which supplier's stock the damaged goods came from ('' = any: the oldest purchase goes first).
+      const lossSupplier = l.supplierId || '';
+      if (lossSupplier && !d.suppliers.some((x) => x.id === lossSupplier)) throw new Error('Supplier not found');
       if (!(Number(l.qty) > 0)) throw new Error('Quantity must be greater than zero');
       if (Number(l.estimatedValue) < 0) throw new Error('Estimated value cannot be negative');
       const lossId = uid('stl');
@@ -2488,7 +2531,7 @@ async function perform(action, payload = {}) {
       const loss = {
         id: lossId, itemId: l.itemId, qty: Number(l.qty) || 0, reason: l.reason || 'Damaged',
         estimatedValue: r2(l.estimatedValue), date: l.date || todayISO(),
-        note: l.note || '', linkedExpenseId: expId,
+        note: l.note || '', linkedExpenseId: expId, supplierId: lossSupplier,
       };
       d.stockLoss.push(loss);
 
@@ -2507,7 +2550,8 @@ async function perform(action, payload = {}) {
     /* Edit a stock-loss entry: its quantity, reason, value, date and note. Stock is worked out from the
        entries, so lowering the quantity puts the difference back on the shelf (10 -> 2 restocks 8).
        The linked Expense follows. */
-    case 'updateStockLoss': {
+    case 'updateStockLoss':
+    case 'updateStockLossFrom': {      // same action; the second name is one only a current Sheet script knows
       const l = payload;
       const loss = d.stockLoss.find((x) => x.id === l.id);
       if (!loss) throw new Error('Stock loss entry not found');
@@ -2517,11 +2561,13 @@ async function perform(action, payload = {}) {
       }
       if (Number(l.estimatedValue) < 0) throw new Error('Estimated value cannot be negative');
       const item = d.items.find((x) => x.id === loss.itemId);
+      if (l.supplierId && !d.suppliers.some((x) => x.id === l.supplierId)) throw new Error('Supplier not found');
       const old = { ...loss };
       Object.assign(loss, {
         qty, reason: l.reason || loss.reason, estimatedValue: r2(l.estimatedValue),
         date: l.date || loss.date, note: l.note ?? loss.note ?? '',
       });
+      if (l.supplierId !== undefined) loss.supplierId = l.supplierId || '';
       const exp = d.expenses.find((x) => x.id === loss.linkedExpenseId || x.linkedStockLossId === loss.id);
       if (exp) {
         exp.amount = loss.estimatedValue;
@@ -2707,18 +2753,59 @@ async function perform(action, payload = {}) {
     }
 
     /* ---------------- Transfers (money moved between the shop's own accounts) ---------------- */
-    case 'saveTransfer': {
+    /* saveTransferService is the same action under a name only a current Sheet script knows, so an old
+       script refuses it instead of quietly dropping the customer, profit and charges. */
+    case 'saveTransfer':
+    case 'saveTransferService': {
       const t = payload;
       if (!(Number(t.amount) > 0)) throw new Error('Enter a transfer amount greater than zero');
       if (!t.fromMethod || !t.toMethod) throw new Error('Choose the account to move the money from and to');
       if (t.fromMethod === t.toMethod) throw new Error('Choose two different accounts');
+      const amount = r2(t.amount);
+      const profit = r2(t.profit);
+      const fee = r2(t.vendorFee);
+      if (profit < 0) throw new Error('Profit cannot be negative');
+      if (fee < 0) throw new Error('Charges paid to the vendor cannot be negative');
+      const party = t.partyId ? d.parties.find((x) => x.id === t.partyId) : null;
+      if (t.partyId && !party) throw new Error('Customer not found');
+      if (profit > 0 && !party) throw new Error('Select the customer the profit is charged to');
+      // With a customer the transfer becomes their bill: the amount moved plus the profit.
+      const total = r2(amount + profit);
+      const paid = party ? r2(t.paidAmount) : 0;
+      if (paid < 0 || paid > total + 0.004) throw new Error(`Amount received must be between 0 and ${total}`);
+      if (paid > 0 && (!t.method || t.method === 'Cheque' || !allMethods(d).includes(t.method))) {
+        throw new Error('Choose the payment method the customer paid with');
+      }
+
       const rec = {
-        id: uid('trf'), fromMethod: t.fromMethod, toMethod: t.toMethod, amount: r2(t.amount),
+        id: uid('trf'), fromMethod: t.fromMethod, toMethod: t.toMethod, amount,
         date: t.date || todayISO(), note: t.note || '',
+        profit, vendorFee: fee, partyId: party ? party.id : '', billId: '', expenseId: '',
       };
+      // What the vendor charges on the transfer leaves the account the money was sent from, and counts
+      // as an expense, so it comes off the profit.
+      if (fee > 0) {
+        const exp = {
+          id: uid('exp'), category: 'Transfer Charges', amount: fee, date: rec.date,
+          note: `Charges on transfer ${rec.fromMethod} to ${rec.toMethod}`, method: rec.fromMethod,
+          linkedStockLossId: '', linkedTransferId: rec.id,
+        };
+        d.expenses.push(exp);
+        rec.expenseId = exp.id;
+      }
+      if (party) {
+        const bill = createServiceBill(d, {
+          party, itemId: TRANSFER_ITEM_ID, itemName: 'Money Transfer', total, cost: amount, date: rec.date,
+          note: `Money transfer — ${rec.fromMethod} to ${rec.toMethod}${rec.note ? ` — ${rec.note}` : ''}`,
+          paid, method: t.method, payNote: 'Money transfer',
+        });
+        rec.billId = bill.id;
+      }
       d.transfers.push(rec);
       logActivity(d, 'transfer', rec.id, 'create',
-        `Transfer ${rec.amount} from ${rec.fromMethod} to ${rec.toMethod}`);
+        `Transfer ${rec.amount} from ${rec.fromMethod} to ${rec.toMethod}`
+        + (party ? ` for ${party.name} (profit ${profit}, bill ${d.bills.find((b) => b.id === rec.billId)?.billNo})` : '')
+        + (fee > 0 ? `, vendor charges ${fee}` : ''));
       save();
       return rec;
     }
@@ -2727,6 +2814,23 @@ async function perform(action, payload = {}) {
       const i = d.transfers.findIndex((x) => x.id === payload.id);
       if (i < 0) throw new Error('Transfer not found');
       const trf = d.transfers[i];
+      // The customer's bill goes with it (voided, so the number stays in the history). Money already
+      // paid on it must be reversed first, as for any bill.
+      const bill = trf.billId ? d.bills.find((b) => b.id === trf.billId) : null;
+      if (bill && bill.status !== 'voided') {
+        const livePaid = r2(d.payments
+          .filter((p) => p.billId === bill.id && !p.reversed)
+          .reduce((s, p) => s + (Number(p.amount) || 0), 0));
+        if (livePaid > 0.004) {
+          throw new Error(`Bill ${bill.billNo} has ${livePaid.toFixed(2)} paid against it. `
+            + 'Reverse its payments first, then delete the transfer.');
+        }
+        bill.status = 'voided';
+        bill.voidReason = 'Transfer deleted';
+        bill.voidedAt = new Date().toISOString();
+        touch(d, bill.id);
+      }
+      d.expenses = d.expenses.filter((x) => x.linkedTransferId !== trf.id && x.id !== trf.expenseId);
       d.transfers.splice(i, 1);
       logActivity(d, 'transfer', trf.id, 'delete',
         `Deleted transfer of ${trf.amount} (${trf.fromMethod} to ${trf.toMethod})`, trf, null);
@@ -2839,39 +2943,17 @@ async function perform(action, payload = {}) {
         throw new Error('Choose the payment method the customer paid with');
       }
 
-      if (!d.items.some((x) => x.id === BALANCE_ITEM_ID)) {
-        // Not stock and never offered on New Bill: archived keeps it out of every list.
-        d.items.push({
-          id: BALANCE_ITEM_ID, name: 'Mobile Balance', baseUnit: 'Piece', altUnit: '', conversionRate: 0,
-          category: 'Service', costPrice: 0, lastPurchaseDate: '', openingStock: 0, lowStockAlert: 0,
-          status: 'archived',
-        });
-      }
-
       const date = v.date || todayISO();
       const simLabel = `${sim.name}${sim.number ? ` ${sim.number}` : ''}`;
-      const bill = {
-        id: uid('bil'), billNo: nextBillNo(d), partyId: party.id, date,
-        subtotal: total, roundOff: 0, totalAmount: total, status: 'due',
-        dueDate: v.dueDate || addDays(date, d.settings.defaultCreditDays),
+      const bill = createServiceBill(d, {
+        party, itemId: BALANCE_ITEM_ID, itemName: 'Mobile Balance', total, cost: amount, date,
         note: `Balance service — SIM ${simLabel}${v.note ? ` — ${v.note}` : ''}`,
-        createdAt: new Date().toISOString(), delivery: 'delivered', installPlan: '',
-      };
-      d.bills.push(bill);
-      d.billItems.push({
-        id: uid('bli'), billId: bill.id, itemId: BALANCE_ITEM_ID, qty: 1, unit: 'Piece', price: total,
-        costPriceAtSale: amount, lineTotal: total, deliveredQty: 1, supplierId: '',
+        paid, method: v.method, payNote: 'Balance service',
       });
       d.simTx.push({
         id: uid('stx'), simId: sim.id, type: 'debit', amount, date, note: '', source: 'service',
         billId: bill.id, method: '', createdAt: new Date().toISOString(),
       });
-      if (paid > 0) {
-        d.payments.push({
-          id: uid('pay'), billId: bill.id, partyId: party.id, method: v.method, amount: paid,
-          date, note: 'Balance service', reversed: false,
-        });
-      }
       logActivity(d, 'bill', bill.id, 'create',
         `Balance service ${amount} (profit ${profit}) for ${party.name} from SIM "${sim.name}" — Bill ${bill.billNo}`);
       save();
