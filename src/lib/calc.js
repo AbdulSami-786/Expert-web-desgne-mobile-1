@@ -504,6 +504,7 @@ export function itemStock(itemId, data = {}) {
  * Where an item's stock went, all time: { received, sold, damaged, sentBack, stock }.
  * received = opening stock + every purchase; sold = sales net of restocked returns (and old sales);
  * damaged = what was written off as damaged / expired; sentBack = returned to suppliers.
+ * soldInstallment = the part of `sold` that went out on instalment bills (they cut stock like any bill).
  * stock = received - sold - damaged - sentBack, so damaged goods always come off the available stock.
  * Base-unit quantities.
  */
@@ -554,9 +555,17 @@ export function itemStockBreakdown(itemId, {
     .reduce((s, l) => s + (Number(l.qty) || 0), 0);
 
   const sold = r2(outQty + oldOut - backQty);
+  const instBills = new Set(bills.filter((b) => b.status !== 'voided' && isInstallmentBill(b)).map((b) => b.id));
+  const soldInstallment = r2(billItems
+    .filter((bi) => bi.itemId === itemId && instBills.has(bi.billId))
+    .reduce((s, bi) => s + (Number(bi.qty) || 0) * unitFactor(item, bi.unit), 0));
   return {
+    // received = opening stock + every purchase. Damaged goods are never part of it.
     received: r2(opening + inQty),
+    opening: r2(opening),
+    purchased: r2(inQty),
     sold,
+    soldInstallment,
     damaged: r2(lostQty),
     sentBack: r2(sentBackQty),
     stock: r2(opening + inQty - outQty - oldOut + backQty - lostQty - sentBackQty),
@@ -574,6 +583,7 @@ export function itemListTotals(rows = []) {
   return {
     received: r2(rows.reduce((s, r) => s + (Number(r.received) || 0), 0)),
     sold: r2(rows.reduce((s, r) => s + (Number(r.sold) || 0), 0)),
+    afterSold: r2(rows.reduce((s, r) => s + (Number(r.afterSold) || 0), 0)),
     damaged: r2(rows.reduce((s, r) => s + (Number(r.damaged) || 0), 0)),
     stock: r2(rows.reduce((s, r) => s + (Number(r.stock) || 0), 0)),
     bought: r2(rows.reduce((s, r) => s + (Number(r.received) || 0) * (Number(r.costPrice) || 0), 0)),
@@ -663,32 +673,51 @@ export function supplierStockRows(supplierId, {
     // A loss that names a supplier comes off THAT supplier's stock, like a sale line that names one;
     // a loss that does not goes into the shared pool, handed out oldest-purchase-first.
     let lost = 0;
+    const lostBy = {};        // supplierId -> base qty written off from that supplier's stock
     stockLoss.filter((l) => l.itemId === itemId).forEach((l) => {
       const q = Number(l.qty) || 0;
-      if (l.supplierId) soldBy[l.supplierId] = (soldBy[l.supplierId] || 0) + q;
+      if (l.supplierId) lostBy[l.supplierId] = (lostBy[l.supplierId] || 0) + q;
       else lost += q;
     });
 
+    // takenBy = everything that left a supplier's lines; it is split into what went out on sales and what
+    // was written off as damaged, so a supplier's figures always add up: purchased - sold - damaged = left.
     const takenBy = {};
-    // 1) Named-supplier sales leave that supplier's own lines, oldest first.
-    //    More than they hold spills into the shared pool rather than going negative.
-    Object.keys(soldBy).forEach((sid) => {
-      let want = Math.max(0, soldBy[sid]);
+    const soldTaken = {};
+    const damagedTaken = {};
+    // 1) Named-supplier sales and losses leave that supplier's own lines, oldest first (sales first when
+    //    the supplier cannot cover both). More than they hold spills into the shared pool.
+    new Set([...Object.keys(soldBy), ...Object.keys(lostBy)]).forEach((sid) => {
+      const wantSold = Math.max(0, soldBy[sid] || 0);
+      const wantLost = Math.max(0, lostBy[sid] || 0);
+      let want = wantSold + wantLost;
+      let took = 0;
       lines.filter((l) => l.sid === sid).forEach((l) => {
         const take = Math.min(l.left, want);
         l.left -= take;
         want -= take;
-        takenBy[sid] = (takenBy[sid] || 0) + take;
+        took += take;
       });
-      poolOut += want;
+      const soldPart = Math.min(took, wantSold);
+      takenBy[sid] = (takenBy[sid] || 0) + took;
+      soldTaken[sid] = (soldTaken[sid] || 0) + soldPart;
+      damagedTaken[sid] = (damagedTaken[sid] || 0) + (took - soldPart);
+      poolOut += wantSold - soldPart;
+      lost += wantLost - (took - soldPart);
     });
-    // 2) The shared pool: opening stock is used before any purchase.
-    let toAllocate = Math.max(0, poolOut + lost - (Number(item?.openingStock) || 0));
+    // 2) The shared pool: opening stock is used before any purchase (sales first, then losses).
+    const opening = Number(item?.openingStock) || 0;
+    let toAllocate = Math.max(0, poolOut + lost - opening);
+    let salesLeft = Math.min(toAllocate, Math.max(0, poolOut - opening));
     lines.forEach((l) => {
       const take = Math.min(l.left, toAllocate);
       l.left -= take;
       toAllocate -= take;
+      const asSale = Math.min(take, salesLeft);
+      salesLeft -= asSale;
       takenBy[l.sid] = (takenBy[l.sid] || 0) + take;
+      soldTaken[l.sid] = (soldTaken[l.sid] || 0) + asSale;
+      damagedTaken[l.sid] = (damagedTaken[l.sid] || 0) + (take - asSale);
     });
 
     const mine = live.filter((p) => p.supplierId === supplierId && p.itemId === itemId);
@@ -699,6 +728,8 @@ export function supplierStockRows(supplierId, {
       : 0;
     return {
       itemId, purchased, returned: r2(returnedBy[supplierId] || 0), sold: r2(takenBy[supplierId] || 0),
+      // The same, split: units that went out on sales, and units written off as damaged / expired.
+      soldUnits: r2(soldTaken[supplierId] || 0), damaged: r2(damagedTaken[supplierId] || 0),
       available, cost, value: r2(available * cost),
     };
   });
