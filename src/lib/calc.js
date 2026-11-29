@@ -895,7 +895,7 @@ export function collectedPayments(payments = [], cheques = []) {
  */
 export function accountBalances(methods = [], {
   payments = [], expenses = [], employeeTx = [], cheques = [], supplierPayments = [], returns = [],
-  investments = [], transfers = [],
+  investments = [], transfers = [], simTx = [],
 } = {}) {
   const pendingOrBounced = new Set(
     cheques.filter((c) => c.status !== 'cleared' && c.paymentId).map((c) => c.paymentId)
@@ -940,7 +940,12 @@ export function accountBalances(methods = [], {
       .filter((t) => t.fromMethod === m)
       .reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
-    const out = outExp + outSal + outSup + outRef + outTrf;
+    // Money paid out of this account to put balance on a SIM (only when the top-up was cut from it).
+    const outSim = simTx
+      .filter((t) => t.source === 'topup' && t.method === m)
+      .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+
+    const out = outExp + outSal + outSup + outRef + outTrf + outSim;
     return { method: m, in: r2(inflow), out: r2(out), balance: r2(inflow - out) };
   });
 }
@@ -949,6 +954,7 @@ export function accountBalances(methods = [], {
 export function accountLedger(method, {
   payments = [], expenses = [], employeeTx = [], cheques = [], parties = [], employees = [],
   supplierPayments = [], suppliers = [], returns = [], bills = [], investments = [], transfers = [],
+  simTx = [], sims = [],
 } = {}) {
   const pending = new Set(
     cheques.filter((c) => c.status !== 'cleared' && c.paymentId).map((c) => c.paymentId)
@@ -1027,6 +1033,18 @@ export function accountLedger(method, {
       });
     });
 
+  // Balance put on a SIM from this account.
+  simTx
+    .filter((t) => t.source === 'topup' && t.method === method)
+    .forEach((t) => {
+      const sim = sims.find((x) => x.id === t.simId);
+      rows.push({
+        id: t.id, date: t.date, direction: 'out', amount: r2(t.amount),
+        desc: `Balance added to SIM${sim ? ` ${sim.name}` : ''}${t.note ? ` — ${t.note}` : ''}`,
+        relatedType: 'sim', relatedId: t.simId,
+      });
+    });
+
   rows.sort((a, b) => new Date(a.date) - new Date(b.date) || String(a.id).localeCompare(String(b.id)));
 
   let bal = 0;
@@ -1034,6 +1052,104 @@ export function accountLedger(method, {
     bal = r2(bal + (rw.direction === 'in' ? rw.amount : -rw.amount));
     return { ...rw, runningBalance: bal };
   });
+}
+
+/* ========================================================================
+   Mobile balance — SIMs, their top-ups and the balance services sold from them
+   ======================================================================== */
+
+/** The one hidden item every balance-service bill line points at (it is not stock). */
+export const BALANCE_ITEM_ID = 'itm_mobilebalance';
+
+/**
+ * SIM entries that count. A balance service takes money off the SIM through a debit linked to its
+ * bill; when that bill is voided or deleted the debit is cancelled, so the SIM gets the balance back.
+ */
+export function liveSimTx(simTx = [], bills = []) {
+  const byId = new Map(bills.map((b) => [b.id, b]));
+  return simTx.filter((t) => {
+    if (!t.billId) return true;
+    const b = byId.get(t.billId);
+    return Boolean(b) && b.status !== 'voided';
+  });
+}
+
+/** Ids of the bills that are balance services. */
+export function balanceBillIds(simTx = []) {
+  return new Set(simTx.filter((t) => t.source === 'service' && t.billId).map((t) => t.billId));
+}
+
+/** Credit, debit and balance for every SIM (archived ones last). */
+export function simSummaries(sims = [], { simTx = [], bills = [] } = {}) {
+  const live = liveSimTx(simTx, bills);
+  return sims.map((sim) => {
+    const mine = live.filter((t) => t.simId === sim.id);
+    const credit = r2(mine.filter((t) => t.type === 'credit').reduce((s, t) => s + (Number(t.amount) || 0), 0));
+    const debit = r2(mine.filter((t) => t.type === 'debit').reduce((s, t) => s + (Number(t.amount) || 0), 0));
+    const last = mine.map((t) => String(t.date || '')).sort().pop() || '';
+    return { sim, credit, debit, balance: r2(credit - debit), lastDate: last, entries: mine.length };
+  }).sort((a, b) => (a.sim.status === 'archived') - (b.sim.status === 'archived')
+    || String(a.sim.name).localeCompare(String(b.sim.name)));
+}
+
+/** What one SIM currently holds. */
+export function simBalance(simId, data = {}) {
+  return simSummaries((data.sims || []).filter((s) => s.id === simId), data)[0]?.balance || 0;
+}
+
+/** One SIM's credit/debit history, oldest first, with a running balance. */
+export function simHistory(simId, { simTx = [], bills = [], parties = [] } = {}) {
+  const billById = new Map(bills.map((b) => [b.id, b]));
+  const partyName = (id) => parties.find((p) => p.id === id)?.name || 'Customer';
+  const rows = liveSimTx(simTx, bills)
+    .filter((t) => t.simId === simId)
+    .map((t) => {
+      const bill = t.billId ? billById.get(t.billId) : null;
+      let desc;
+      if (t.source === 'opening') desc = t.note || 'Opening balance';
+      else if (t.source === 'service') desc = `Balance service — ${partyName(bill?.partyId)}${bill ? ` (Bill ${bill.billNo})` : ''}`;
+      else desc = `Balance added${t.method ? ` — paid from ${t.method}` : ' — not taken from any account'}${t.note ? ` — ${t.note}` : ''}`;
+      return {
+        id: t.id, date: t.date, type: t.type, amount: r2(t.amount), desc, source: t.source,
+        method: t.method || '', billId: t.billId || '',
+        // Only a top-up or opening balance can be removed; a service goes with its bill.
+        removable: t.source !== 'service',
+      };
+    })
+    .sort((a, b) => new Date(a.date) - new Date(b.date) || String(a.id).localeCompare(String(b.id)));
+
+  let bal = 0;
+  return rows.map((rw) => {
+    bal = r2(bal + (rw.type === 'credit' ? rw.amount : -rw.amount));
+    return { ...rw, runningBalance: bal };
+  });
+}
+
+/** Every balance service sold, newest first: what it cost, what was charged, the profit and what is owed. */
+export function balanceServices(data = {}) {
+  const { simTx = [], sims = [], bills = [], billItems = [], parties = [] } = data;
+  const derived = new Map(deriveBills(bills, data).map((b) => [b.id, b]));
+  return simTx
+    .filter((t) => t.source === 'service' && t.billId)
+    .map((t) => {
+      const bill = bills.find((b) => b.id === t.billId);
+      if (!bill) return null;
+      const line = billItems.find((bi) => bi.billId === bill.id);
+      const cost = r2(t.amount);
+      const total = r2(line ? line.lineTotal : bill.totalAmount);
+      const d = derived.get(bill.id);
+      return {
+        id: t.id, billId: bill.id, billNo: bill.billNo, date: bill.date,
+        partyId: bill.partyId, party: parties.find((p) => p.id === bill.partyId)?.name || 'Customer',
+        simId: t.simId, sim: sims.find((s) => s.id === t.simId)?.name || 'SIM',
+        amount: cost, profit: r2(total - cost), total,
+        voided: bill.status === 'voided',
+        paid: d ? r2(d.paid) : 0, due: d ? r2(d.due) : total,
+        status: d?.status || bill.status,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.billNo).localeCompare(String(a.billNo)));
 }
 
 /* ========================================================================
@@ -1080,6 +1196,9 @@ export function balanceSheet(data) {
   const receivables = r2(parties.reduce((s, p) => s + partyDue(p.id, derived), 0));
   const stock = stockValue(items, data);
   const assetValue = r2(assets.reduce((s, a) => s + (Number(a.value) || 0), 0));
+  // Balance sitting on the shop's SIMs: bought with money that has left the accounts, not yet sold.
+  const simTotal = r2(simSummaries(data.sims || [], data).filter((x) => x.sim.status !== 'archived')
+    .reduce((s, x) => s + Math.max(0, x.balance), 0));
 
   const unpaidSalaries = r2(
     employees
@@ -1098,6 +1217,7 @@ export function balanceSheet(data) {
     { label: 'Stock Value (at cost)', value: stock },
     { label: 'Receivables (party dues)', value: receivables },
     { label: 'Advances paid to suppliers', value: supplierAdvances },
+    { label: 'SIM Balances (prepaid)', value: simTotal },
     { label: 'Assets', value: assetValue },
   ];
   const owes = [

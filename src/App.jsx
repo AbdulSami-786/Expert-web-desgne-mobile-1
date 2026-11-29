@@ -31,6 +31,9 @@ import AccountLedger from './pages/AccountLedger';
 import LedgerBook   from './pages/LedgerBook';
 import InstallmentEntry from './pages/InstallmentEntry';
 import BalanceSheet from './pages/BalanceSheet';
+import Balance      from './pages/Balance';
+import SimLedger    from './pages/SimLedger';
+import BalanceService from './pages/BalanceService';
 import ProfitReport from './pages/ProfitReport';
 import Audit        from './pages/Audit';
 import ActivityLog  from './pages/ActivityLog';
@@ -90,6 +93,9 @@ function Router() {
         <Route path="ledger-book"       element={<LedgerBook />} />
         <Route path="installments"      element={<InstallmentEntry />} />
         <Route path="balance-sheet"     element={<BalanceSheet />} />
+        <Route path="balance"           element={<Balance />} />
+        <Route path="balance/:id"       element={<SimLedger />} />
+        <Route path="balance-service"   element={<BalanceService />} />
         <Route path="profit"            element={<ProfitReport />} />
         <Route path="audit"             element={<Audit />} />
         <Route path="activity"          element={<ActivityLog />} />

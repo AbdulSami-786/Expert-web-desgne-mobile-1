@@ -98,7 +98,8 @@ export default function AccountLedger() {
                                    : r.relatedType === 'supplier' ? 'Supplier'
                                    : r.relatedType === 'investment' ? 'Investment'
                                    : r.relatedType === 'refund' ? 'Refund'
-                                   : r.relatedType === 'opening' ? 'Opening' : 'Transfer'} />
+                                   : r.relatedType === 'opening' ? 'Opening'
+                                   : r.relatedType === 'sim' ? 'SIM Balance' : 'Transfer'} />
                       </td>
                       <td className="r">
                         {r.direction === 'in'

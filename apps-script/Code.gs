@@ -76,7 +76,8 @@ var SCHEMA = {
   Employees: ['id', 'name', 'phone', 'role', 'monthlySalary', 'joinDate', 'status'],
   EmployeeTransactions: ['id', 'employeeId', 'type', 'amount', 'date', 'note', 'method'],
   Expenses: ['id', 'category', 'amount', 'date', 'note', 'method', 'linkedStockLossId'],
-  StockLoss: ['id', 'itemId', 'qty', 'reason', 'estimatedValue', 'date', 'note', 'linkedExpenseId'],
+  // replacedQty appended: how many of the damaged goods the company changed (put back in stock).
+  StockLoss: ['id', 'itemId', 'qty', 'reason', 'estimatedValue', 'date', 'note', 'linkedExpenseId', 'replacedQty'],
   Assets: ['id', 'name', 'value', 'date', 'note'],
   // Money the owner (or a partner) puts into the business: it counts as money IN on the chosen
   // payment method, exactly like an opening balance. The tab is created on first use.
@@ -84,6 +85,13 @@ var SCHEMA = {
   // Money moved from one of the shop's own accounts to another (cash -> bank, say). It leaves
   // fromMethod and arrives in toMethod, so the shop's total never changes. Created on first use.
   Transfers: ['id', 'fromMethod', 'toMethod', 'amount', 'date', 'note'],
+  // Mobile balance. A SIM holds a balance made of its credits (opening balance, top-ups) less its
+  // debits (balance services sold). A service debit carries the billId of the bill it made, and
+  // stops counting when that bill is voided or deleted. A top-up carries `method` when the money was
+  // taken from one of the shop's accounts. Both tabs are created on first use.
+  Sims: ['id', 'name', 'number', 'status', 'createdAt'],
+  SimTransactions: ['id', 'simId', 'type', 'amount', 'date', 'note', 'source', 'billId', 'method',
+                    'createdAt'],
   // Sales from before the cut-off. NOT bills: they count against stock and show on the "Old" tabs
   // (Old Sold Items, Old Profit Report) and nowhere else. qty is in base units. Created on first use.
   OldSales: ['id', 'itemId', 'itemName', 'supplierId', 'supplierName', 'customerName', 'qty', 'unit',
@@ -119,6 +127,8 @@ var TAB_TO_KEY = {
   Assets: 'assets',
   Investments: 'investments',
   Transfers: 'transfers',
+  Sims: 'sims',
+  SimTransactions: 'simTx',
   OldSales: 'oldSales',
   ActivityLog: 'activityLog',
   PartyLedgerLinks: 'partyLedgerLinks',
@@ -133,7 +143,7 @@ var NUMERIC = {
   creditLimit: 1, defaultDueDays: 1, conversionRate: 1, costPrice: 1, openingStock: 1,
   lowStockAlert: 1, price: 1, subtotal: 1, roundOff: 1, totalAmount: 1, qty: 1,
   costPriceAtSale: 1, lineTotal: 1, amount: 1, valueAdjusted: 1, applied: 1,
-  monthlySalary: 1, estimatedValue: 1, value: 1, openingBalance: 1, refundAmount: 1, salePrice: 1
+  monthlySalary: 1, estimatedValue: 1, value: 1, openingBalance: 1, refundAmount: 1, salePrice: 1, replacedQty: 1
 };
 
 /**
@@ -142,7 +152,7 @@ var NUMERIC = {
  * with a leading apostrophe, which keeps it as text and is not part of the
  * value read back.
  */
-var TEXT_DIGITS = { phone: 1, chequeNo: 1, invoiceNo: 1 };
+var TEXT_DIGITS = { phone: 1, chequeNo: 1, invoiceNo: 1, number: 1 };
 
 /** A value for a TEXT_DIGITS column, written so Sheets keeps it as text. */
 function asText(key, v) {
@@ -170,8 +180,8 @@ var BOOLEAN = { reversed: 1, restock: 1, active: 1, isAdvance: 1 };
  * missing, the link is still serving an old deployment (saving Code.gs is not enough: it needs
  * Deploy > Manage deployments > pencil > Version: New version > Deploy).
  */
-var BACKEND_VERSION = '1.12.0';
-var BACKEND_FEATURES = ['transfers', 'expenseCategories','deleteExpense', 'deleteSupplier', 'deleteChequePayment','adoptPurchases', 'addRefund', 'supplierOnBillLines', 'installPlan', 'idHints', 'deleteParty', 'deleteReturn', 'deleteBill', 'purgeEntries', 'unlinkPartySupplier', 'investments', 'deleteAsset', 'addOldSales', 'bulkCleanup', 'mistakenBill'];
+var BACKEND_VERSION = '1.13.0';
+var BACKEND_FEATURES = ['transfers', 'expenseCategories','deleteExpense', 'deleteSupplier', 'deleteChequePayment','adoptPurchases', 'addRefund', 'supplierOnBillLines', 'installPlan', 'idHints', 'deleteParty', 'deleteReturn', 'deleteBill', 'purgeEntries', 'unlinkPartySupplier', 'investments', 'deleteAsset', 'addOldSales', 'bulkCleanup', 'mistakenBill', 'mobileBalance', 'editStockLoss'];
 
 function doGet(e) {
   return json({
@@ -200,6 +210,7 @@ var ACTING_USER = 'system';
 var REPLAY_GUARDED = {
   saveBill: 1, addPayment: 1, addReturn: 1, addRefund: 1, addAdvance: 1, savePurchase: 1,
   addEmployeeTx: 1, saveExpense: 1, saveStockLoss: 1, saveAsset: 1, saveInvestment: 1, saveTransfer: 1,
+  saveSim: 1, addSimBalance: 1, saveBalanceService: 1,
   saveCheque: 1, settleParty: 1,
   savePurchaseBill: 1, adoptPurchases: 1, addSupplierPayment: 1, addSupplierReturn: 1, saveSupplier: 1,
   setOffParty: 1, addOldSales: 1, bulkCleanup: 1
@@ -385,6 +396,9 @@ function route(action, p, token) {
     case 'saveExpense':      return saveExpense(p);
     case 'deleteExpense':    return deleteExpense(p);
     case 'saveStockLoss':    return saveStockLoss(p);
+    case 'updateStockLoss':  return updateStockLoss(p);
+    case 'deleteStockLoss':  return deleteStockLoss(p);
+    case 'replaceStockLoss': return replaceStockLoss(p);
     case 'saveAsset':        return saveAsset(p);
     case 'deleteAsset':      return deleteAsset(p);
     case 'addOldSales':      return addOldSales(p);
@@ -393,6 +407,11 @@ function route(action, p, token) {
     case 'deleteInvestment': return deleteInvestment(p);
     case 'saveTransfer':     return saveTransfer(p);
     case 'deleteTransfer':   return deleteTransfer(p);
+
+    case 'saveSim':             return saveSim(p);
+    case 'addSimBalance':       return addSimBalance(p);
+    case 'deleteSimTx':         return deleteSimTx(p);
+    case 'saveBalanceService':  return saveBalanceService(p);
 
     case 'saveSettings':     return saveSettings(p);
 
@@ -1489,8 +1508,8 @@ function syncPush(p) {
     'PurchaseBills', 'Purchases', 'Bills', 'BillItems', 'PartyItemPrices',
     'Payments', 'Returns', 'Cheques', 'PartyAdvances',
     'EmployeeTransactions', 'Expenses', 'StockLoss',
-    'SupplierPayments', 'SupplierReturns', 'Investments', 'Transfers', 'OldSales',
-    'ActivityLog'
+    'SupplierPayments', 'SupplierReturns', 'Investments', 'Transfers', 'Sims', 'SimTransactions',
+    'OldSales', 'ActivityLog'
   ];
 
   return withLock(function () {
@@ -2085,6 +2104,10 @@ function saveBill(p) {
       var existing = getById('Bills', p.id);
       if (!existing) fail('Bill not found');
       if (existing.status === 'voided') fail('A voided bill cannot be edited');
+      if (readAll('SimTransactions').some(function (t) { return t.billId === p.id; })) {
+        fail('A balance service bill cannot be edited, because its SIM balance was already taken. ' +
+             'Void it and add the balance service again.');
+      }
 
       // Editing a bill down below what has already been paid would leave the
       // overpayment with nowhere to go: it is not refunded, not held as an
@@ -4466,6 +4489,104 @@ function saveStockLoss(p) {
   });
 }
 
+/** The Expense linked to a stock-loss entry, or null. */
+function lossExpense(loss) {
+  var found = null;
+  readAll('Expenses').forEach(function (e) {
+    if (!found && (String(e.id) === String(loss.linkedExpenseId) || String(e.linkedStockLossId) === String(loss.id))) found = e;
+  });
+  return found;
+}
+
+/**
+ * Edit a stock-loss entry. Stock is worked out from the entries, so lowering the quantity puts the
+ * difference back on the shelf (10 -> 2 restocks 8). The linked Expense follows.
+ * (Mirrors 'updateStockLoss' of the browser adapter.)
+ */
+function updateStockLoss(p) {
+  return withLock(function () {
+    var loss = getById('StockLoss', p.id);
+    if (!p.id || !loss) fail('Stock loss entry not found');
+    var qty = Number(p.qty);
+    if (!isFinite(qty) || qty < 0 || (qty === 0 && !(Number(loss.replacedQty) > 0))) {
+      fail('Quantity must be greater than zero (to remove the entry, delete it)');
+    }
+    if (Number(p.estimatedValue) < 0) fail('Estimated value cannot be negative');
+    var item = getById('Items', loss.itemId);
+    var patch = {
+      qty: qty,
+      reason: p.reason || loss.reason,
+      estimatedValue: r2(p.estimatedValue),
+      date: p.date || loss.date,
+      note: p.note === undefined || p.note === null ? loss.note : p.note
+    };
+    updateRow('StockLoss', loss._row, patch);
+    var exp = lossExpense(loss);
+    if (exp) {
+      updateRow('Expenses', exp._row || findRow('Expenses', exp.id), {
+        amount: patch.estimatedValue,
+        date: patch.date,
+        note: (item ? item.name : 'Item') + ' x ' + qty + ' — ' + patch.reason
+      });
+    }
+    logActivity('stockLoss', loss.id, 'edit',
+      'Stock loss edited: ' + loss.qty + ' -> ' + qty + ' x ' + (item ? item.name : 'item') +
+      (qty < Number(loss.qty) ? ' (' + r2(Number(loss.qty) - qty) + ' put back in stock)' : ''), loss, patch);
+    return getById('StockLoss', loss.id);
+  });
+}
+
+/** Remove a stock-loss entry and its Expense: everything it took off the shelf goes back. */
+function deleteStockLoss(p) {
+  return withLock(function () {
+    var loss = getById('StockLoss', p.id);
+    if (!p.id || !loss) fail('Stock loss entry not found');
+    var item = getById('Items', loss.itemId);
+    var exp = lossExpense(loss);
+    deleteRowById('StockLoss', loss.id);
+    if (exp) deleteRowById('Expenses', exp.id);
+    logActivity('stockLoss', loss.id, 'delete',
+      'Deleted stock loss of ' + loss.qty + ' x ' + (item ? item.name : 'item') +
+      ' (' + loss.qty + ' put back in stock)', loss, null);
+    return { ok: true };
+  });
+}
+
+/**
+ * The company changed (replaced) some of the damaged goods: that many come back into stock and stop
+ * counting as a loss. The entry keeps the replaced quantity as history.
+ */
+function replaceStockLoss(p) {
+  return withLock(function () {
+    var loss = getById('StockLoss', p.id);
+    if (!p.id || !loss) fail('Stock loss entry not found');
+    var back = Number(p.qty);
+    var have = Number(loss.qty) || 0;
+    if (!isFinite(back) || back <= 0) fail('Enter how many the company changed');
+    if (back > have + 0.0001) fail('Only ' + have + ' are recorded as lost');
+    var item = getById('Items', loss.itemId);
+    var left = r2(have - back);
+    var patch = {
+      qty: left,
+      // The value lost shrinks with the quantity: what the company replaced was not lost.
+      estimatedValue: have > 0 ? r2((Number(loss.estimatedValue) || 0) * left / have) : 0,
+      replacedQty: r2((Number(loss.replacedQty) || 0) + back)
+    };
+    updateRow('StockLoss', loss._row, patch);
+    var exp = lossExpense(loss);
+    if (exp) {
+      updateRow('Expenses', exp._row || findRow('Expenses', exp.id), {
+        amount: patch.estimatedValue,
+        note: (item ? item.name : 'Item') + ' x ' + left + ' — ' + loss.reason + ' (' + patch.replacedQty + ' changed by company)'
+      });
+    }
+    logActivity('stockLoss', loss.id, 'edit',
+      'Company changed ' + back + ' x ' + (item ? item.name : 'item') + ': ' + back +
+      ' put back in stock, ' + left + ' still lost', loss, patch);
+    return getById('StockLoss', loss.id);
+  });
+}
+
 function saveAsset(p) {
   return withLock(function () {
     if (!String(p.name || '').trim()) fail('Asset name is required');
@@ -4660,6 +4781,195 @@ function deleteTransfer(p) {
     logActivity('transfer', p.id, 'delete',
       'Deleted transfer of ' + t.amount + ' (' + t.fromMethod + ' to ' + t.toMethod + ')', t, null);
     return { ok: true };
+  });
+}
+
+/* ==========================================================================
+   Mobile balance — SIMs, top-ups and balance services
+   (Mirrors saveSim / addSimBalance / deleteSimTx / saveBalanceService of the browser adapter.)
+   ========================================================================== */
+
+/** The one hidden item every balance-service bill line points at (it is not stock). */
+var BALANCE_ITEM_ID = 'itm_mobilebalance';
+
+/**
+ * What a SIM holds now: credits less debits. A service debit stops counting when its bill was
+ * voided or deleted, so the SIM gets that balance back.
+ */
+function simBalanceOf(simId) {
+  var bills = {};
+  readAll('Bills').forEach(function (b) { bills[b.id] = b; });
+  var bal = 0;
+  readAll('SimTransactions').forEach(function (t) {
+    if (t.simId !== simId) return;
+    if (t.billId) {
+      var b = bills[t.billId];
+      if (!b || b.status === 'voided') return;
+    }
+    bal += (t.type === 'credit' ? 1 : -1) * (Number(t.amount) || 0);
+  });
+  return r2(bal);
+}
+
+/** Payment methods this shop has (the same list bootstrap hands the dashboard). */
+function allMethodNames() {
+  return ['Cash', 'JazzCash', 'EasyPaisa', 'HBL Bank', 'Cheque'].concat(readSettings().customMethods || []);
+}
+
+/** Add a SIM (an opening balance becomes its first credit) or edit / archive one. */
+function saveSim(p) {
+  return withLock(function () {
+    var name = String(p.name || '').trim();
+    if (!name) fail('Enter the SIM name (e.g. Jazz)');
+    var number = String(p.number === undefined || p.number === null ? '' : p.number).trim();
+    var sims = readAll('Sims');
+    var clash = sims.filter(function (x) {
+      return x.id !== p.id && nameKey(x.name) === nameKey(name) && nameKey(x.number) === nameKey(number);
+    })[0];
+    if (clash) fail('A SIM "' + clash.name + (clash.number ? ' ' + clash.number : '') + '" already exists.');
+
+    if (p.id) {
+      var existing = getById('Sims', p.id);
+      if (!existing) fail('SIM not found');
+      var patch = { name: name, number: number, status: p.status === 'archived' ? 'archived' : 'active' };
+      updateRow('Sims', existing._row, patch);
+      logActivity('sim', p.id, 'edit', 'Edited SIM "' + name + '"', existing, patch);
+      return getById('Sims', p.id);
+    }
+
+    var opening = r2(p.openingBalance);
+    if (opening < 0) fail('Opening balance cannot be negative');
+    var rec = { id: uid('sim'), name: name, number: number, status: 'active', createdAt: nowISO() };
+    appendRow('Sims', rec);
+    if (opening > 0) {
+      appendRow('SimTransactions', {
+        id: uid('stx'), simId: rec.id, type: 'credit', amount: opening, date: p.date || todayISO(),
+        note: 'Opening balance', source: 'opening', billId: '', method: '', createdAt: nowISO()
+      });
+    }
+    logActivity('sim', rec.id, 'create', 'Added SIM "' + name + '"' + (opening > 0 ? ' with balance ' + opening : ''));
+    return rec;
+  });
+}
+
+/**
+ * Put balance on a SIM. With `cutFromAccount` the money is taken out of the chosen payment method;
+ * without it no account is touched and nothing is put on anyone's credit.
+ */
+function addSimBalance(p) {
+  return withLock(function () {
+    var sim = getById('Sims', p.simId);
+    if (!sim) fail('Select a SIM');
+    if (sim.status === 'archived') fail('This SIM is archived');
+    var amount = r2(p.amount);
+    if (!(amount > 0)) fail('Enter the balance amount');
+    var method = p.cutFromAccount ? String(p.method || '') : '';
+    if (p.cutFromAccount) {
+      if (!method) fail('Choose the payment method to take the money from');
+      if (method === 'Cheque' || allMethodNames().indexOf(method) < 0) fail('Choose a valid account');
+    }
+    var rec = {
+      id: uid('stx'), simId: sim.id, type: 'credit', amount: amount, date: p.date || todayISO(),
+      note: String(p.note || ''), source: 'topup', billId: '', method: method, createdAt: nowISO()
+    };
+    appendRow('SimTransactions', rec);
+    logActivity('sim', rec.id, 'create',
+      'Added ' + amount + ' balance to SIM "' + sim.name + '"' +
+      (method ? ' (paid from ' + method + ')' : ' (no account charged)'));
+    return rec;
+  });
+}
+
+/** Remove a top-up or opening balance entered by mistake. A balance service goes with its bill. */
+function deleteSimTx(p) {
+  return withLock(function () {
+    var tx = getById('SimTransactions', p.id);
+    if (!tx) fail('Entry not found');
+    if (tx.source === 'service') fail('A balance service entry is removed by voiding its bill');
+    if (tx.type === 'credit' && simBalanceOf(tx.simId) - Number(tx.amount) < -0.004) {
+      fail('This balance has already been sold, so it cannot be removed. Void the balance services first.');
+    }
+    var sim = getById('Sims', tx.simId);
+    deleteRowById('SimTransactions', p.id);
+    logActivity('sim', p.id, 'delete',
+      'Deleted ' + tx.amount + ' balance entry of SIM "' + (sim ? sim.name : '') + '"', tx, null);
+    return { ok: true };
+  });
+}
+
+/**
+ * Sell balance to a customer: one bill (so it shows in Bills, the party ledger and the Ledger Book)
+ * and one debit on the SIM. The customer is billed balance + profit; the SIM loses the balance.
+ */
+function saveBalanceService(p) {
+  return withLock(function () {
+    if (!p.partyId) fail('Select a customer');
+    var party = getById('Parties', p.partyId);
+    if (!party) fail('Customer not found');
+    var sim = getById('Sims', p.simId);
+    if (!sim) fail('Select a SIM');
+    if (sim.status === 'archived') fail('This SIM is archived');
+    var amount = r2(p.amount);
+    var profit = r2(p.profit);
+    if (!(amount > 0)) fail('Enter the balance amount');
+    if (profit < 0) fail('Profit cannot be negative');
+    var have = simBalanceOf(sim.id);
+    if (amount > have + 0.004) fail('SIM ' + sim.name + ' has only ' + have + ' balance. Add balance to it first.');
+    var total = r2(amount + profit);
+    var paid = r2(p.paidAmount);
+    if (paid < 0 || paid > total + 0.004) fail('Amount received must be between 0 and ' + total);
+    if (paid > 0 && (!p.method || p.method === 'Cheque' || allMethodNames().indexOf(p.method) < 0)) {
+      fail('Choose the payment method the customer paid with');
+    }
+
+    if (!getById('Items', BALANCE_ITEM_ID)) {
+      // Not stock and never offered on New Bill: archived keeps it out of every list.
+      appendRow('Items', {
+        id: BALANCE_ITEM_ID, name: 'Mobile Balance', baseUnit: 'Piece', altUnit: '', conversionRate: 0,
+        category: 'Service', costPrice: 0, lastPurchaseDate: '', openingStock: 0, lowStockAlert: 0,
+        status: 'archived'
+      });
+    }
+
+    var date = p.date || todayISO();
+    var simLabel = sim.name + (sim.number ? ' ' + sim.number : '');
+    var bill = {
+      id: uid('bil'),
+      billNo: nextBillNo(),
+      partyId: party.id,
+      date: date,
+      subtotal: total,
+      roundOff: 0,
+      totalAmount: total,
+      status: 'due',
+      dueDate: p.dueDate || addDaysISO(date, readSettings().defaultCreditDays),
+      note: 'Balance service — SIM ' + simLabel + (p.note ? ' — ' + p.note : ''),
+      createdAt: nowISO(),
+      voidReason: '',
+      voidedAt: '',
+      delivery: 'delivered',
+      deliveredAt: nowISO(),
+      installPlan: ''
+    };
+    appendRow('Bills', bill);
+    appendRow('BillItems', {
+      id: uid('bli'), billId: bill.id, itemId: BALANCE_ITEM_ID, qty: 1, unit: 'Piece', price: total,
+      costPriceAtSale: amount, lineTotal: total, deliveredQty: 1, supplierId: ''
+    });
+    appendRow('SimTransactions', {
+      id: uid('stx'), simId: sim.id, type: 'debit', amount: amount, date: date, note: '',
+      source: 'service', billId: bill.id, method: '', createdAt: nowISO()
+    });
+    if (paid > 0) {
+      appendRow('Payments', {
+        id: uid('pay'), billId: bill.id, partyId: party.id, method: p.method, amount: paid, date: date,
+        note: 'Balance service', reversed: false, reversedAt: '', reverseReason: '', isAdvance: false
+      });
+    }
+    logActivity('bill', bill.id, 'create',
+      'Balance service ' + amount + ' (profit ' + profit + ') for ' + party.name + ' from SIM "' + sim.name +
+      '" — Bill ' + bill.billNo);
+    return bill;
   });
 }
 

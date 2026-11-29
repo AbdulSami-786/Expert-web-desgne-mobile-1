@@ -51,6 +51,8 @@ export const SYNC_TABS = [
   ['supplierReturns', 'SupplierReturns'],
   ['investments', 'Investments'],
   ['transfers', 'Transfers'],
+  ['sims', 'Sims'],
+  ['simTx', 'SimTransactions'],
   ['oldSales', 'OldSales'],
   // Last, so a log entry never reaches the Sheet ahead of what it describes.
   // Not in localAdapter's SYNCED_KEYS: the log is append-only, so it never

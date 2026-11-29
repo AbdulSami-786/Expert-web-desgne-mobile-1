@@ -7,7 +7,7 @@ import {
   Receipt, RotateCcw, Package, ShoppingCart, Boxes, UserCog, Wallet,
   Building2, CreditCard, Landmark, BookOpen, Scale, TrendingUp, ClipboardList,
   ScrollText, Settings as SettingsIcon, LogOut, Download, CalendarCheck,
-  CalendarClock, PiggyBank, ChevronRight, BookUser, Truck, ShieldCheck, PackageX, ListChecks,
+  CalendarClock, PiggyBank, ChevronRight, BookUser, Truck, ShieldCheck, PackageX, ListChecks, Smartphone, Send,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { canAccessPath } from '../lib/access';
@@ -38,6 +38,13 @@ const GROUPS = [
       { to: '/expenses', icon: Wallet,     label: 'Expenses', desc: 'Running costs' },
       { to: '/assets',   icon: Building2,  label: 'Assets',   desc: 'Business assets' },
       { to: '/investments', icon: PiggyBank, label: 'Investments', desc: 'Money put into the business' },
+    ],
+  },
+  {
+    label: 'Mobile Balance',
+    items: [
+      { to: '/balance',         icon: Smartphone, label: 'Balance',         desc: 'Your SIMs, their balance and history' },
+      { to: '/balance-service', icon: Send,       label: 'Balance Service', desc: 'Sell balance to customers' },
     ],
   },
   {

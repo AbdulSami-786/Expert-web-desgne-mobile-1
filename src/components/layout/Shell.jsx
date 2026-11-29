@@ -13,6 +13,7 @@ import {
   ClipboardList, UserCog, CreditCard, Boxes, ShoppingCart, Building2,
   Settings as SettingsIcon, LogOut, Download, CalendarCheck, Plus,
   CalendarClock, PiggyBank, MoreHorizontal, WifiOff, RefreshCw, ScrollText, Truck, ShieldCheck, Lock, PackageX, ListChecks,
+  Smartphone, Send,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Toasts, Button, Skeleton, Empty } from '../ui';
@@ -50,6 +51,13 @@ const NAV = [
       { to: '/expenses',   icon: Wallet,     label: 'Expenses' },
       { to: '/assets',     icon: Building2,  label: 'Assets' },
       { to: '/investments',icon: PiggyBank,  label: 'Investments' },
+    ],
+  },
+  {
+    label: 'Mobile Balance',
+    items: [
+      { to: '/balance',         icon: Smartphone, label: 'Balance' },
+      { to: '/balance-service', icon: Send,       label: 'Balance Service' },
     ],
   },
   {
@@ -137,7 +145,8 @@ export default function Shell() {
 
   const pageTitle = useMemo(() => {
     for (const g of NAV) {
-      const hit = g.items.find((i) => i.end ? loc.pathname === i.to : loc.pathname.startsWith(i.to));
+      const hit = g.items.find((i) => (i.end ? loc.pathname === i.to
+        : loc.pathname === i.to || loc.pathname.startsWith(`${i.to}/`)));
       if (hit) return hit.label;
     }
     if (loc.pathname.startsWith('/party/')) return 'Party Ledger';

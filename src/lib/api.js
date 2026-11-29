@@ -614,6 +614,11 @@ export const api = {
   // Expenses / stock loss / assets
   saveExpense:    (e)           => call('saveExpense', e),
   saveStockLoss:  (l)           => call('saveStockLoss', l),
+  // Edit / delete a damaged-stock entry (its stock goes back on the shelf), and "the company changed
+  // some of it": { id, qty } puts that many back. Direct to the Sheet (an old script says so at once).
+  updateStockLoss: (l)          => call('updateStockLoss', l),
+  deleteStockLoss: (id)         => call('deleteStockLoss', { id }),
+  replaceStockLoss: (id, qty)   => call('replaceStockLoss', { id, qty }),
   saveAsset:      (a)           => call('saveAsset', a),
 
   // Investments — money put into the business (counts as money in, like an opening balance)
@@ -622,6 +627,15 @@ export const api = {
   // Transfers — money moved from one of the shop's accounts to another (net zero overall)
   saveTransfer:     (t)         => call('saveTransfer', t),
   deleteTransfer:   (id)        => call('deleteTransfer', { id }),
+  // Mobile balance. Not in OPTIMISTIC on purpose: an older Sheet script would accept the instant
+  // save, then drop it, so these go straight to the Sheet and an outdated script says so at once.
+  // { id?, name, number, openingBalance (new SIM only), status }
+  saveSim:          (s)         => call('saveSim', s),
+  // { simId, amount, date, note, cutFromAccount, method } — method only matters when cutFromAccount
+  addSimBalance:    (b)         => call('addSimBalance', b),
+  deleteSimTx:      (id)        => call('deleteSimTx', { id }),
+  // { partyId, simId, amount, profit, date, note, paidAmount, method } — makes a bill and debits the SIM
+  saveBalanceService: (s)       => call('saveBalanceService', s),
   // Permanent; a stock-loss expense also removes its loss entry. Super admin only.
   deleteExpense:  (id)          => call('deleteExpense', { id }),
   deleteAsset:    (id)          => call('deleteAsset', { id }),

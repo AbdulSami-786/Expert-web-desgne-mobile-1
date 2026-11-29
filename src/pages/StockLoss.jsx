@@ -4,14 +4,16 @@
 // loss rather than cash spending. Each entry reduces stock AND auto-creates a
 // linked Expenses entry under "Stock Loss" — one entry, correct accounting.
 
-import { useMemo, useState } from 'react';
-import { Plus, Boxes, Download, Printer, Link2, Save, AlertTriangle } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Plus, Boxes, Download, Printer, Link2, Save, AlertTriangle, Pencil, Trash2, Repeat } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import api from '../lib/api';
 import {
   Card, Button, Modal, Empty, PageHead, SearchBar, Money, Pill, Field, Input,
-  Select, Stat, RangePicker, Textarea, TypeAhead,
+  Select, Stat, RangePicker, Textarea, TypeAhead, Confirm,
 } from '../components/ui';
+import OutdatedBackend from '../components/OutdatedBackend';
+import { useBackendFeature } from '../lib/useBackendFeature';
 import { rangeFor, inRange, itemStock } from '../lib/calc';
 import { money, fmtDate, norm, todayISO, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
@@ -19,11 +21,14 @@ import { usePrintShortcut } from '../lib/usePrintShortcut';
 import { STOCK_LOSS_REASONS } from '../lib/config';
 
 export default function StockLoss() {
-  const { data, settings, toast } = useApp();
+  const { data, settings, toast, mutate } = useApp();
   const [q, setQ] = useState('');
   const [preset, setPreset] = useState('month');
   const [custom, setCustom] = useState({ from: '', to: '' });
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(null);     // the entry being edited
+  const [replacing, setReplacing] = useState(null);  // the entry the company changed some of
+  const [deleting, setDeleting] = useState(null);
 
   const range = useMemo(() => rangeFor(preset, custom), [preset, custom]);
 
@@ -47,6 +52,37 @@ export default function StockLoss() {
     rows.forEach((l) => m.set(l.reason, r2((m.get(l.reason) || 0) + (Number(l.estimatedValue) || 0))));
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }, [rows]);
+
+  const doDelete = async () => {
+    const l = deleting;
+    try {
+      await mutate(() => api.deleteStockLoss(l.id), 'Entry deleted — stock restored');
+    } catch { /* toast shown */ } finally { setDeleting(null); }
+  };
+
+  const qtyLabel = (l) => (
+    <>
+      {l.qty} {l.item?.baseUnit || ''}
+      {Number(l.replacedQty) > 0 && (
+        <div className="small" style={{ color: 'var(--success)' }}>{l.replacedQty} changed by company</div>
+      )}
+    </>
+  );
+
+  const actions = (l) => (
+    <div className="row-actions" style={{ opacity: 1 }}>
+      <button className="btn btn-ghost btn-sm" title="Company changed some of these (they go back in stock)"
+              disabled={!(Number(l.qty) > 0)} onClick={() => setReplacing(l)}>
+        <Repeat size={14} color="var(--success)" />
+      </button>
+      <button className="btn btn-ghost btn-sm" title="Edit" onClick={() => setEditing(l)}>
+        <Pencil size={14} />
+      </button>
+      <button className="btn btn-ghost btn-sm" title="Delete — the stock goes back" onClick={() => setDeleting(l)}>
+        <Trash2 size={14} color="var(--danger)" />
+      </button>
+    </div>
+  );
 
   usePrintShortcut(() => onPrint());
   const onPrint = () => printReport({
@@ -97,17 +133,18 @@ export default function StockLoss() {
                 <table className="tbl">
                   <thead>
                     <tr><th>Date</th><th>Item</th><th className="r">Qty</th><th>Reason</th>
-                        <th>Note</th><th className="r">Value lost</th></tr>
+                        <th>Note</th><th className="r">Value lost</th><th style={{ width: 120 }}></th></tr>
                   </thead>
                   <tbody>
                     {rows.map((l) => (
                       <tr key={l.id}>
                         <td className="nowrap">{fmtDate(l.date)}</td>
                         <td style={{ fontWeight: 500 }}>{l.item?.name || 'Item'}</td>
-                        <td className="r">{l.qty} {l.item?.baseUnit || ''}</td>
+                        <td className="r">{qtyLabel(l)}</td>
                         <td><Pill status={l.reason === 'Expired' ? 'partial' : 'due'} label={l.reason} /></td>
                         <td className="small muted">{l.note || '—'}</td>
                         <td className="r strong"><Money value={l.estimatedValue} /></td>
+                        <td>{actions(l)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -115,6 +152,7 @@ export default function StockLoss() {
                     <tr>
                       <td colSpan={5}>{totals.count} entries</td>
                       <td className="r" style={{ color: 'var(--danger)' }}>{money(totals.value)}</td>
+                      <td></td>
                     </tr>
                   </tfoot>
                 </table>
@@ -130,7 +168,10 @@ export default function StockLoss() {
                     <div className="meta">
                       <Pill status={l.reason === 'Expired' ? 'partial' : 'due'} label={l.reason} />
                       <span>{l.qty} {l.item?.baseUnit}</span>
+                      {Number(l.replacedQty) > 0 && <span style={{ color: 'var(--success)' }}>{l.replacedQty} changed by company</span>}
                       <span>{fmtDate(l.date)}</span>
+                      <span className="spacer" />
+                      {actions(l)}
                     </div>
                   </div>
                 ))}
@@ -162,19 +203,46 @@ export default function StockLoss() {
       </div>
 
       <StockLossModal open={adding} onClose={() => setAdding(false)} />
+      <StockLossModal open={Boolean(editing)} loss={editing} onClose={() => setEditing(null)} />
+      <ReplaceModal loss={replacing} onClose={() => setReplacing(null)} />
+
+      <Confirm open={Boolean(deleting)} title="Delete this stock loss?" danger confirmLabel="Delete"
+               message={deleting
+                 ? `${deleting.qty} ${deleting.item?.baseUnit || ''} of ${deleting.item?.name || 'this item'} go back into stock, and its Stock Loss expense of ${money(deleting.estimatedValue)} is removed.`
+                 : ''}
+               onConfirm={doDelete} onCancel={() => setDeleting(null)} />
     </>
   );
 }
 
-function StockLossModal({ open, onClose }) {
+const blankLoss = () => ({
+  itemId: '', qty: '', reason: 'Damaged', estimatedValue: '', date: todayISO(), note: '',
+});
+
+/** Log a new entry, or (with `loss`) edit one. Lowering the quantity of an entry puts the rest back in stock. */
+function StockLossModal({ open, onClose, loss = null }) {
   const { data, activeItems, mutate } = useApp();
-  const [f, setF] = useState({
-    itemId: '', qty: '', reason: 'Damaged', estimatedValue: '', date: todayISO(), note: '',
-  });
+  const support = useBackendFeature('updateStockLoss', open && Boolean(loss));
+  const [f, setF] = useState(blankLoss);
   const [busy, setBusy] = useState(false);
+  const editing = Boolean(loss);
+
+  // Opening for an entry fills the form with it.
+  useEffect(() => {
+    if (!open) return;
+    setF(loss ? {
+      itemId: loss.itemId, qty: String(loss.qty), reason: loss.reason || 'Damaged',
+      estimatedValue: String(loss.estimatedValue ?? ''), date: String(loss.date || todayISO()).slice(0, 10),
+      note: loss.note || '',
+    } : blankLoss());
+  }, [open, loss]);
 
   const item = data.items.find((i) => i.id === f.itemId);
-  const stock = f.itemId ? itemStock(f.itemId, data) : null;
+  // While editing, what this entry already took is available to it again.
+  const stock = f.itemId ? r2(itemStock(f.itemId, data) + (editing ? Number(loss.qty) || 0 : 0)) : null;
+  const restock = editing && Number(f.qty) >= 0 && Number(f.qty) < Number(loss.qty)
+    ? r2(Number(loss.qty) - Number(f.qty)) : 0;
+  const outdated = editing && support.state === 'old';
 
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
 
@@ -199,33 +267,47 @@ function StockLossModal({ open, onClose }) {
 
   const submit = async () => {
     if (busy) return; // guard: block a duplicate submit while saving
-    if (!f.itemId || !(Number(f.qty) > 0)) return;
+    if (!f.itemId || !(Number(f.qty) > 0) || outdated) return;
     setBusy(true);
     try {
-      await mutate(() => api.saveStockLoss({
-        itemId: f.itemId, qty: Number(f.qty), reason: f.reason,
-        estimatedValue: Number(f.estimatedValue) || 0, date: f.date, note: f.note,
-      }), 'Stock loss logged and expense created');
-      setF({ itemId: '', qty: '', reason: 'Damaged', estimatedValue: '', date: todayISO(), note: '' });
+      if (editing) {
+        await mutate(() => api.updateStockLoss({
+          id: loss.id, qty: Number(f.qty), reason: f.reason,
+          estimatedValue: Number(f.estimatedValue) || 0, date: f.date, note: f.note,
+        }), restock ? `Entry updated — ${restock} put back in stock` : 'Entry updated');
+      } else {
+        await mutate(() => api.saveStockLoss({
+          itemId: f.itemId, qty: Number(f.qty), reason: f.reason,
+          estimatedValue: Number(f.estimatedValue) || 0, date: f.date, note: f.note,
+        }), 'Stock loss logged and expense created');
+        setF(blankLoss());
+      }
       onClose();
     } catch { /* toast shown */ } finally { setBusy(false); }
   };
 
   return (
-    <Modal open={open} title="Log Damaged / Expired Stock" onClose={onClose}
+    <Modal open={open} title={editing ? 'Edit Damaged / Expired Stock' : 'Log Damaged / Expired Stock'} onClose={onClose}
            footer={
              <>
                <Button onClick={onClose}>Cancel</Button>
                <Button variant="primary" icon={Save} onClick={submit} loading={busy}
-                       disabled={!f.itemId || !(Number(f.qty) > 0)}>Log Stock Loss</Button>
+                       disabled={!f.itemId || !(Number(f.qty) > 0) || outdated}>
+                 {editing ? 'Save Changes' : 'Log Stock Loss'}
+               </Button>
              </>
            }>
+      {outdated && <OutdatedBackend what="editing damaged stock" onRecheck={support.recheck} />}
       <Field label="Item"
-             hint={stock !== null ? `Current stock: ${stock} ${item?.baseUnit || ''}` : undefined}>
+             hint={stock !== null ? `${editing ? 'Available to this entry' : 'Current stock'}: ${stock} ${item?.baseUnit || ''}` : undefined}>
+        {editing ? (
+          <Input value={item?.name || 'Item'} disabled />
+        ) : (
         <TypeAhead items={activeItems} value={f.itemId} onChange={pickItem}
                    getLabel={(i) => i.name}
                    getSub={(i) => `${i.category || 'Uncategorised'} · cost ${money(i.costPrice)}`}
                    placeholder="Search item…" autoFocus />
+        )}
       </Field>
 
       <div className="form-grid">
@@ -255,10 +337,92 @@ function StockLossModal({ open, onClose }) {
       }}>
         <Link2 size={14} style={{ flex: 'none', marginTop: 1 }} />
         <span>
-          Saving reduces this item's stock and creates a matching
-          <strong> Stock Loss </strong> entry in Expenses automatically.
+          {editing ? (
+            <>
+              {restock > 0
+                ? <><strong>{restock} {item?.baseUnit || ''}</strong> go back into stock. </>
+                : 'Lowering the quantity puts the difference back into stock. '}
+              The matching <strong>Stock Loss</strong> expense is updated too.
+            </>
+          ) : (
+            <>
+              Saving reduces this item's stock and creates a matching
+              <strong> Stock Loss </strong> entry in Expenses automatically.
+            </>
+          )}
         </span>
       </div>
+    </Modal>
+  );
+}
+
+/** "The company changed it": how many were replaced. They go back into stock and stop counting as lost. */
+function ReplaceModal({ loss, onClose }) {
+  const { data, mutate } = useApp();
+  const support = useBackendFeature('updateStockLoss', Boolean(loss));
+  const [qty, setQty] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { if (loss) setQty(''); }, [loss]);
+
+  const item = loss ? data.items.find((i) => i.id === loss.itemId) : null;
+  const unit = item?.baseUnit || '';
+  const have = Number(loss?.qty) || 0;
+  const n = Number(qty) || 0;
+  const bad = n > have ? `Only ${have} ${unit} are recorded as lost` : '';
+  const valid = n > 0 && !bad;
+  const outdated = support.state === 'old';
+  const stockNow = loss ? itemStock(loss.itemId, data) : 0;
+
+  const submit = async () => {
+    if (busy || !valid || outdated) return;
+    setBusy(true);
+    try {
+      await mutate(() => api.replaceStockLoss(loss.id, n), `${n} ${unit} put back in stock`);
+      onClose();
+    } catch { /* toast shown */ } finally { setBusy(false); }
+  };
+
+  return (
+    <Modal open={Boolean(loss)} title="Company Changed Item" onClose={onClose}
+           footer={
+             <>
+               <Button onClick={onClose}>Cancel</Button>
+               <Button variant="primary" icon={Save} onClick={submit} loading={busy}
+                       disabled={!valid || outdated}>Put Back In Stock</Button>
+             </>
+           }>
+      {outdated && <OutdatedBackend what="company changes" onRecheck={support.recheck} />}
+      {loss && (
+        <>
+          <div style={{ fontWeight: 700, marginBottom: 2 }}>{item?.name || 'Item'}</div>
+          <div className="small muted" style={{ marginBottom: 12 }}>
+            {have} {unit} recorded as {String(loss.reason || 'damaged').toLowerCase()} · {stockNow} {unit} in stock now
+          </div>
+          <Field label="How many did the company change?" error={bad}
+                 hint="These come back into stock and are no longer counted as a loss">
+            <Input type="number" min="0" step="any" value={qty} autoFocus
+                   onChange={(e) => setQty(e.target.value)} placeholder="0" />
+          </Field>
+          {valid && (
+            <div style={{
+              padding: '10px 13px', background: 'var(--neutral-bg)', borderRadius: 'var(--r)',
+              fontSize: 13, display: 'grid', gap: 4,
+            }}>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <span>Stock after</span><strong>{r2(stockNow + n)} {unit}</strong>
+              </div>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <span>Still counted as lost</span><strong>{r2(have - n)} {unit}</strong>
+              </div>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <span>Value lost after</span>
+                <strong>{money(have > 0 ? r2((Number(loss.estimatedValue) || 0) * (have - n) / have) : 0)}</strong>
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </Modal>
   );
 }

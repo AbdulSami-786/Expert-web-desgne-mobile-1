@@ -9,7 +9,7 @@ import { CONFIG, DEFAULT_METHODS } from './config';
 import { uid, todayISO, r2, addDays, captureIds } from './format';
 import {
   billTotals, billState, billPaymentRoom, lineDeliveredQty, lineReceivedQty, supplierBalance,
-  partyDeletePlan, supplierDeletePlan, billDeletePlan, purgePlan,
+  partyDeletePlan, supplierDeletePlan, billDeletePlan, purgePlan, simBalance, BALANCE_ITEM_ID,
 } from './calc';
 
 const DB_KEY = 'ewd_db_v1';
@@ -42,6 +42,8 @@ function emptyDb() {
     cheques: [], partyAdvances: [], purchases: [],
     employees: [], employeeTx: [],
     expenses: [], stockLoss: [], assets: [], investments: [], transfers: [],
+    // Mobile balance: the shop's SIMs and every credit/debit on them (see calc.simSummaries).
+    sims: [], simTx: [],
     // Sales from before the cut-off, kept for viewing and stock only (not bills): see calc.itemStock.
     oldSales: [],
     activityLog: [], users: [], partyLedgerLinks: [],
@@ -128,6 +130,7 @@ export const SYNCED_KEYS = [
   'partyItemPrices', 'payments', 'returns', 'cheques', 'partyAdvances',
   'employeeTx', 'expenses', 'stockLoss',
   'suppliers', 'purchaseBills', 'supplierPayments', 'supplierReturns', 'investments', 'transfers', 'oldSales',
+  'sims', 'simTx',
 ];
 
 /**
@@ -1008,6 +1011,10 @@ async function perform(action, payload = {}) {
         if (i < 0) throw new Error('Bill not found');
         const old = { ...d.bills[i] };
         if (old.status === 'voided') throw new Error('A voided bill cannot be edited');
+        if (d.simTx.some((t) => t.billId === b.id)) {
+          throw new Error('A balance service bill cannot be edited, because its SIM balance was already taken. '
+            + 'Void it and add the balance service again.');
+        }
 
         // Editing a bill down below what has already been paid would leave the
         // overpayment with nowhere to go: not refunded, not held as an advance,
@@ -2497,6 +2504,80 @@ async function perform(action, payload = {}) {
       return loss;
     }
 
+    /* Edit a stock-loss entry: its quantity, reason, value, date and note. Stock is worked out from the
+       entries, so lowering the quantity puts the difference back on the shelf (10 -> 2 restocks 8).
+       The linked Expense follows. */
+    case 'updateStockLoss': {
+      const l = payload;
+      const loss = d.stockLoss.find((x) => x.id === l.id);
+      if (!loss) throw new Error('Stock loss entry not found');
+      const qty = Number(l.qty);
+      if (!Number.isFinite(qty) || qty < 0 || (qty === 0 && !(Number(loss.replacedQty) > 0))) {
+        throw new Error('Quantity must be greater than zero (to remove the entry, delete it)');
+      }
+      if (Number(l.estimatedValue) < 0) throw new Error('Estimated value cannot be negative');
+      const item = d.items.find((x) => x.id === loss.itemId);
+      const old = { ...loss };
+      Object.assign(loss, {
+        qty, reason: l.reason || loss.reason, estimatedValue: r2(l.estimatedValue),
+        date: l.date || loss.date, note: l.note ?? loss.note ?? '',
+      });
+      const exp = d.expenses.find((x) => x.id === loss.linkedExpenseId || x.linkedStockLossId === loss.id);
+      if (exp) {
+        exp.amount = loss.estimatedValue;
+        exp.date = loss.date;
+        exp.note = `${item?.name || 'Item'} × ${loss.qty} — ${loss.reason}`;
+        touch(d, exp.id);
+      }
+      logActivity(d, 'stockLoss', loss.id, 'edit',
+        `Stock loss edited: ${old.qty} → ${loss.qty} × ${item?.name || 'item'}`
+        + (qty < old.qty ? ` (${r2(old.qty - qty)} put back in stock)` : ''), old, loss);
+      save();
+      return loss;
+    }
+
+    /* Remove a stock-loss entry and its Expense: everything it took off the shelf goes back. */
+    case 'deleteStockLoss': {
+      const i = d.stockLoss.findIndex((x) => x.id === payload.id);
+      if (i < 0) throw new Error('Stock loss entry not found');
+      const loss = d.stockLoss[i];
+      const item = d.items.find((x) => x.id === loss.itemId);
+      d.stockLoss.splice(i, 1);
+      d.expenses = d.expenses.filter((x) => x.id !== loss.linkedExpenseId && x.linkedStockLossId !== loss.id);
+      logActivity(d, 'stockLoss', loss.id, 'delete',
+        `Deleted stock loss of ${loss.qty} × ${item?.name || 'item'} (${loss.qty} put back in stock)`, loss, null);
+      save();
+      return { ok: true };
+    }
+
+    /* The company changed (replaced) some of the damaged goods: that many come back into stock and stop
+       counting as a loss. The entry keeps the replaced quantity as history. */
+    case 'replaceStockLoss': {
+      const loss = d.stockLoss.find((x) => x.id === payload.id);
+      if (!loss) throw new Error('Stock loss entry not found');
+      const back = Number(payload.qty);
+      const have = Number(loss.qty) || 0;
+      if (!Number.isFinite(back) || back <= 0) throw new Error('Enter how many the company changed');
+      if (back > have + 0.0001) throw new Error(`Only ${have} are recorded as lost`);
+      const item = d.items.find((x) => x.id === loss.itemId);
+      const old = { ...loss };
+      const left = r2(have - back);
+      // The value lost shrinks with the quantity: what the company replaced was not lost.
+      loss.estimatedValue = have > 0 ? r2((Number(loss.estimatedValue) || 0) * left / have) : 0;
+      loss.qty = left;
+      loss.replacedQty = r2((Number(loss.replacedQty) || 0) + back);
+      const exp = d.expenses.find((x) => x.id === loss.linkedExpenseId || x.linkedStockLossId === loss.id);
+      if (exp) {
+        exp.amount = loss.estimatedValue;
+        exp.note = `${item?.name || 'Item'} × ${loss.qty} — ${loss.reason} (${loss.replacedQty} changed by company)`;
+        touch(d, exp.id);
+      }
+      logActivity(d, 'stockLoss', loss.id, 'edit',
+        `Company changed ${back} × ${item?.name || 'item'}: ${back} put back in stock, ${left} still lost`, old, loss);
+      save();
+      return loss;
+    }
+
     case 'saveAsset': {
       const a = payload;
       if (!String(a.name || '').trim()) throw new Error('Asset name is required');
@@ -2651,6 +2732,150 @@ async function perform(action, payload = {}) {
         `Deleted transfer of ${trf.amount} (${trf.fromMethod} to ${trf.toMethod})`, trf, null);
       save();
       return { ok: true };
+    }
+
+    /* ---------------- Mobile balance: SIMs, top-ups and balance services ---------------- */
+
+    /* Add a SIM (an opening balance becomes its first credit) or edit / archive one. */
+    case 'saveSim': {
+      const v = payload;
+      const name = String(v.name || '').trim();
+      if (!name) throw new Error('Enter the SIM name (e.g. Jazz)');
+      const number = String(v.number ?? '').trim();
+      const key = (x) => String(x || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const clash = d.sims.find((x) => x.id !== v.id && key(x.name) === key(name) && key(x.number) === key(number));
+      if (clash) throw new Error(`A SIM "${clash.name}${clash.number ? ` ${clash.number}` : ''}" already exists.`);
+
+      if (v.id) {
+        const i = d.sims.findIndex((x) => x.id === v.id);
+        if (i < 0) throw new Error('SIM not found');
+        const old = { ...d.sims[i] };
+        d.sims[i] = { ...old, name, number, status: v.status === 'archived' ? 'archived' : 'active' };
+        logActivity(d, 'sim', v.id, 'edit', `Edited SIM "${name}"`, old, d.sims[i]);
+        save();
+        return d.sims[i];
+      }
+
+      const opening = r2(v.openingBalance);
+      if (opening < 0) throw new Error('Opening balance cannot be negative');
+      const rec = { id: uid('sim'), name, number, status: 'active', createdAt: new Date().toISOString() };
+      d.sims.push(rec);
+      if (opening > 0) {
+        d.simTx.push({
+          id: uid('stx'), simId: rec.id, type: 'credit', amount: opening, date: v.date || todayISO(),
+          note: 'Opening balance', source: 'opening', billId: '', method: '',
+          createdAt: new Date().toISOString(),
+        });
+      }
+      logActivity(d, 'sim', rec.id, 'create', `Added SIM "${name}"${opening > 0 ? ` with balance ${opening}` : ''}`);
+      save();
+      return rec;
+    }
+
+    /* Put balance on a SIM. With `method` set the money is taken out of that account; without it
+       no account is touched and nothing is put on anyone's credit. */
+    case 'addSimBalance': {
+      const v = payload;
+      const sim = d.sims.find((x) => x.id === v.simId);
+      if (!sim) throw new Error('Select a SIM');
+      if (sim.status === 'archived') throw new Error('This SIM is archived');
+      const amount = r2(v.amount);
+      if (!(amount > 0)) throw new Error('Enter the balance amount');
+      const method = v.cutFromAccount ? String(v.method || '') : '';
+      if (v.cutFromAccount) {
+        if (!method) throw new Error('Choose the payment method to take the money from');
+        if (method === 'Cheque' || !allMethods(d).includes(method)) throw new Error('Choose a valid account');
+      }
+      const rec = {
+        id: uid('stx'), simId: sim.id, type: 'credit', amount, date: v.date || todayISO(),
+        note: String(v.note || ''), source: 'topup', billId: '', method, createdAt: new Date().toISOString(),
+      };
+      d.simTx.push(rec);
+      logActivity(d, 'sim', rec.id, 'create',
+        `Added ${amount} balance to SIM "${sim.name}"${method ? ` (paid from ${method})` : ' (no account charged)'}`);
+      save();
+      return rec;
+    }
+
+    /* Remove a top-up or opening balance entered by mistake. A balance service goes with its bill. */
+    case 'deleteSimTx': {
+      const i = d.simTx.findIndex((x) => x.id === payload.id);
+      if (i < 0) throw new Error('Entry not found');
+      const tx = d.simTx[i];
+      if (tx.source === 'service') throw new Error('A balance service entry is removed by voiding its bill');
+      const sim = d.sims.find((x) => x.id === tx.simId);
+      if (tx.type === 'credit' && simBalance(tx.simId, d) - Number(tx.amount) < -0.004) {
+        throw new Error('This balance has already been sold, so it cannot be removed. Void the balance services first.');
+      }
+      d.simTx.splice(i, 1);
+      logActivity(d, 'sim', tx.id, 'delete',
+        `Deleted ${tx.amount} balance entry of SIM "${sim?.name || ''}"`, tx, null);
+      save();
+      return { ok: true };
+    }
+
+    /* Sell balance to a customer: one bill (so it shows in Bills, the party ledger and the Ledger Book)
+       and one debit on the SIM. The customer is billed balance + profit; the SIM loses the balance. */
+    case 'saveBalanceService': {
+      const v = payload;
+      if (!v.partyId) throw new Error('Select a customer');
+      const party = d.parties.find((x) => x.id === v.partyId);
+      if (!party) throw new Error('Customer not found');
+      const sim = d.sims.find((x) => x.id === v.simId);
+      if (!sim) throw new Error('Select a SIM');
+      if (sim.status === 'archived') throw new Error('This SIM is archived');
+      const amount = r2(v.amount);
+      const profit = r2(v.profit);
+      if (!(amount > 0)) throw new Error('Enter the balance amount');
+      if (profit < 0) throw new Error('Profit cannot be negative');
+      const have = simBalance(sim.id, d);
+      if (amount > have + 0.004) {
+        throw new Error(`SIM ${sim.name} has only ${have} balance. Add balance to it first.`);
+      }
+      const total = r2(amount + profit);
+      const paid = r2(v.paidAmount);
+      if (paid < 0 || paid > total + 0.004) throw new Error(`Amount received must be between 0 and ${total}`);
+      if (paid > 0 && (!v.method || v.method === 'Cheque' || !allMethods(d).includes(v.method))) {
+        throw new Error('Choose the payment method the customer paid with');
+      }
+
+      if (!d.items.some((x) => x.id === BALANCE_ITEM_ID)) {
+        // Not stock and never offered on New Bill: archived keeps it out of every list.
+        d.items.push({
+          id: BALANCE_ITEM_ID, name: 'Mobile Balance', baseUnit: 'Piece', altUnit: '', conversionRate: 0,
+          category: 'Service', costPrice: 0, lastPurchaseDate: '', openingStock: 0, lowStockAlert: 0,
+          status: 'archived',
+        });
+      }
+
+      const date = v.date || todayISO();
+      const simLabel = `${sim.name}${sim.number ? ` ${sim.number}` : ''}`;
+      const bill = {
+        id: uid('bil'), billNo: nextBillNo(d), partyId: party.id, date,
+        subtotal: total, roundOff: 0, totalAmount: total, status: 'due',
+        dueDate: v.dueDate || addDays(date, d.settings.defaultCreditDays),
+        note: `Balance service — SIM ${simLabel}${v.note ? ` — ${v.note}` : ''}`,
+        createdAt: new Date().toISOString(), delivery: 'delivered', installPlan: '',
+      };
+      d.bills.push(bill);
+      d.billItems.push({
+        id: uid('bli'), billId: bill.id, itemId: BALANCE_ITEM_ID, qty: 1, unit: 'Piece', price: total,
+        costPriceAtSale: amount, lineTotal: total, deliveredQty: 1, supplierId: '',
+      });
+      d.simTx.push({
+        id: uid('stx'), simId: sim.id, type: 'debit', amount, date, note: '', source: 'service',
+        billId: bill.id, method: '', createdAt: new Date().toISOString(),
+      });
+      if (paid > 0) {
+        d.payments.push({
+          id: uid('pay'), billId: bill.id, partyId: party.id, method: v.method, amount: paid,
+          date, note: 'Balance service', reversed: false,
+        });
+      }
+      logActivity(d, 'bill', bill.id, 'create',
+        `Balance service ${amount} (profit ${profit}) for ${party.name} from SIM "${sim.name}" — Bill ${bill.billNo}`);
+      save();
+      return bill;
     }
 
     /* ---------------- Settings ---------------- */

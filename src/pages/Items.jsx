@@ -9,7 +9,7 @@ import {
   Card, Button, Modal, Empty, PageHead, SearchBar, Money, Pill, Confirm, Select,
 } from '../components/ui';
 import ItemForm from '../components/forms/ItemForm';
-import { itemStock, itemReceived, itemListTotals, supplierStockRows } from '../lib/calc';
+import { itemStock, itemReceived, itemListTotals, supplierStockRows, BALANCE_ITEM_ID } from '../lib/calc';
 import { money, norm, fmtDate, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
@@ -40,6 +40,7 @@ export default function Items() {
   const rows = useMemo(() => {
     const term = norm(q);
     return data.items
+      .filter((i) => i.id !== BALANCE_ITEM_ID)   // the hidden Mobile Balance service item
       .filter((i) => (showArchived ? i.status === 'archived' : i.status !== 'archived'))
       .filter((i) => !supplierRows || supplierRows.has(i.id))
       .filter((i) => !term || norm(i.name).includes(term) || norm(i.category).includes(term))

@@ -27,6 +27,7 @@ const EMPTY = {
   cheques: [], partyAdvances: [], purchases: [],
   employees: [], employeeTx: [],
   expenses: [], stockLoss: [], assets: [], investments: [], transfers: [], oldSales: [],
+  sims: [], simTx: [],
   activityLog: [], partyLedgerLinks: [],
   suppliers: [], purchaseBills: [], supplierPayments: [], supplierReturns: [],
   settings: {

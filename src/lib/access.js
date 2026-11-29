@@ -42,6 +42,13 @@ export const PAGE_GROUPS = [
     ],
   },
   {
+    label: 'Mobile Balance',
+    pages: [
+      { key: 'balance',         label: 'Balance',         to: '/balance' },
+      { key: 'balance-service', label: 'Balance Service', to: '/balance-service' },
+    ],
+  },
+  {
     label: 'Stock & Team',
     pages: [
       { key: 'items',      label: 'Items',         to: '/items' },
@@ -97,7 +104,7 @@ const ROUTE_RULES = [
   [/^\/bill\/new(\/|$)/,      'new-bill'],
   [/^\/bill\/[^/]+\/edit$/,   'new-bill'],
   [/^\/bills$/,               'bills'],
-  [/^\/bill\/[^/]+$/,         ['bills', 'parties', 'outstanding', 'cheques', 'dashboard', 'ledger-book', 'new-bill']],
+  [/^\/bill\/[^/]+$/,         ['bills', 'parties', 'outstanding', 'cheques', 'dashboard', 'ledger-book', 'new-bill', 'balance-service']],
   [/^\/returns(\/|$)/,        'returns'],
   [/^\/parties$/,             'parties'],
   [/^\/party\/[^/]+$/,        ['parties', 'outstanding', 'dashboard', 'ledger-book', 'bills', 'cheques']],
@@ -112,6 +119,8 @@ const ROUTE_RULES = [
   [/^\/expenses(\/|$)/,       'expenses'],
   [/^\/assets(\/|$)/,         'assets'],
   [/^\/investments(\/|$)/,    'investments'],
+  [/^\/balance-service(\/|$)/, 'balance-service'],
+  [/^\/balance(\/|$)/,        'balance'],   // not /balance-sheet: that needs its own / or end
   [/^\/items(\/|$)/,          'items'],
   [/^\/sold-out(\/|$)/,       'items'],   // same permission as Items
   [/^\/sale-items(\/|$)/,     'sale-items'],

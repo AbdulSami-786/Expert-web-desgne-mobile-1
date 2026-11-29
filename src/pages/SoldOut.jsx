@@ -47,6 +47,9 @@ export default function SoldOut() {
             qty, cost, revenue, profit: r2(revenue - cost),
             buyDate: buys[0] || '', soldDate: soldDates[soldDates.length - 1] || '',
             customers: [...new Set(list.map((x) => x.party).filter(Boolean))],
+            // Units of this item written off as damaged / expired (they count against the stock too).
+            damaged: r2((data.stockLoss || []).filter((l) => l.itemId === r.itemId)
+              .reduce((t, l) => t + (Number(l.qty) || 0), 0)),
           });
         });
     });
@@ -137,6 +140,7 @@ export default function SoldOut() {
                       <td>
                         <div style={{ fontWeight: 600 }}>{g.itemName}</div>
                         <Pill status="due" label="Sold out" />
+                        {g.damaged > 0 && <> <Pill status="partial" label={`${g.damaged} damaged`} /></>}
                         {g.customers.length > 0 && (
                           <div className="small muted">{g.customers.slice(0, 3).join(', ')}{g.customers.length > 3 ? '…' : ''}</div>
                         )}
@@ -183,6 +187,7 @@ export default function SoldOut() {
                   </div>
                   <div className="meta">
                     <Pill status="due" label="Sold out" />
+                    {g.damaged > 0 && <Pill status="partial" label={`${g.damaged} damaged`} />}
                     <span>{g.qty} {unitOf(g)} · cost {money(g.cost)}</span>
                     <span style={{ color: g.profit >= 0 ? 'var(--success)' : 'var(--danger)' }}>profit {money(g.profit)}</span>
                     {g.buyDate && <span>bought {fmtDate(g.buyDate)}</span>}

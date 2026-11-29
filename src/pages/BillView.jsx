@@ -17,7 +17,9 @@ import DeleteReturnConfirm from '../components/forms/DeleteReturnConfirm';
 import DeleteBillModal from '../components/forms/DeleteBillModal';
 import RefundModal from '../components/forms/RefundModal';
 import LineDeliveryModal, { DeliveredCount } from '../components/forms/LineDeliveryModal';
-import { deriveBills, billDelivery, lineDeliveredQty, installmentStatus, partyUnappliedCredit } from '../lib/calc';
+import {
+  deriveBills, billDelivery, lineDeliveredQty, installmentStatus, partyUnappliedCredit, balanceBillIds,
+} from '../lib/calc';
 import { money, fmtDate, fmtDateTime, waLink, totalQtyLabel, r2 } from '../lib/format';
 import { printBill, downloadBillPDF } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
@@ -48,6 +50,9 @@ export default function BillView() {
   const [separate, setSeparate] = useState(false);
 
   const bill =data.bills.find((b) => b.id === id);
+  // A balance service: SIM balance sold to a customer. Nothing to deliver or return, and its SIM debit
+  // is tied to the amount, so it is voided and re-entered rather than edited.
+  const isBalance = useMemo(() => balanceBillIds(data.simTx || []).has(id), [data.simTx, id]);
   // Derived with the party's other bills, so money overpaid elsewhere that
   // settles this bill shows here exactly as it does on the ledger.
   const state = useMemo(() => (bill
@@ -183,23 +188,27 @@ export default function BillView() {
         )}
         {bill.status !== 'voided' && (
           <>
-            <Button icon={ListChecks} onClick={() => setDeliverOpen(true)}>
-              Delivery
-            </Button>
-            {delivery.state !== 'delivered'
-              ? (
-                <Button variant="primary" icon={Truck} loading={busy}
-                        onClick={() => setDelivery('delivered')}>
-                  Mark All Delivered
+            {!isBalance && (
+              <>
+                <Button icon={ListChecks} onClick={() => setDeliverOpen(true)}>
+                  Delivery
                 </Button>
-              ) : (
-                <Button icon={PackageOpen} loading={busy}
-                        onClick={() => setDelivery('pending')}>
-                  Mark Pending
-                </Button>
-              )}
-            <Button icon={RotateCcw} onClick={() => setRetOpen(true)}>Return</Button>
-            <Button icon={Pencil} onClick={() => nav(`/bill/${bill.id}/edit`)}>Edit</Button>
+                {delivery.state !== 'delivered'
+                  ? (
+                    <Button variant="primary" icon={Truck} loading={busy}
+                            onClick={() => setDelivery('delivered')}>
+                      Mark All Delivered
+                    </Button>
+                  ) : (
+                    <Button icon={PackageOpen} loading={busy}
+                            onClick={() => setDelivery('pending')}>
+                      Mark Pending
+                    </Button>
+                  )}
+                <Button icon={RotateCcw} onClick={() => setRetOpen(true)}>Return</Button>
+                <Button icon={Pencil} onClick={() => nav(`/bill/${bill.id}/edit`)}>Edit</Button>
+              </>
+            )}
             <Button icon={Ban} onClick={() => setVoidOpen(true)}>Void</Button>
             {isAdmin && (
               <Button variant="danger" icon={Trash2} onClick={() => setDeleteOpen(true)}
