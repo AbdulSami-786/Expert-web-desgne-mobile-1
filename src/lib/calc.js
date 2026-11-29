@@ -496,7 +496,18 @@ export function reorderSuggestion(partyId, bills = []) {
  * Current stock for an item, derived from purchases in, sales out,
  * returns restocked, and stock loss (Plan 7.5 / FR-36).
  */
-export function itemStock(itemId, {
+export function itemStock(itemId, data = {}) {
+  return itemStockBreakdown(itemId, data).stock;
+}
+
+/**
+ * Where an item's stock went, all time: { received, sold, damaged, sentBack, stock }.
+ * received = opening stock + every purchase; sold = sales net of restocked returns (and old sales);
+ * damaged = what was written off as damaged / expired; sentBack = returned to suppliers.
+ * stock = received - sold - damaged - sentBack, so damaged goods always come off the available stock.
+ * Base-unit quantities.
+ */
+export function itemStockBreakdown(itemId, {
   purchases = [], billItems = [], bills = [], returns = [], stockLoss = [], items = [],
   purchaseBills = [], supplierReturns = [], oldSales = [],
 } = {}) {
@@ -542,7 +553,14 @@ export function itemStock(itemId, {
     .filter((l) => l.itemId === itemId)
     .reduce((s, l) => s + (Number(l.qty) || 0), 0);
 
-  return r2(opening + inQty - outQty - oldOut + backQty - lostQty - sentBackQty);
+  const sold = r2(outQty + oldOut - backQty);
+  return {
+    received: r2(opening + inQty),
+    sold,
+    damaged: r2(lostQty),
+    sentBack: r2(sentBackQty),
+    stock: r2(opening + inQty - outQty - oldOut + backQty - lostQty - sentBackQty),
+  };
 }
 
 /**
@@ -555,6 +573,8 @@ export function itemListTotals(rows = []) {
   const units = new Set(rows.map((r) => r.baseUnit).filter(Boolean));
   return {
     received: r2(rows.reduce((s, r) => s + (Number(r.received) || 0), 0)),
+    sold: r2(rows.reduce((s, r) => s + (Number(r.sold) || 0), 0)),
+    damaged: r2(rows.reduce((s, r) => s + (Number(r.damaged) || 0), 0)),
     stock: r2(rows.reduce((s, r) => s + (Number(r.stock) || 0), 0)),
     bought: r2(rows.reduce((s, r) => s + (Number(r.received) || 0) * (Number(r.costPrice) || 0), 0)),
     unit: units.size === 1 ? [...units][0] : '',
@@ -737,6 +757,49 @@ export function supplierItemSales(supplierId, {
   });
   out.forEach((list) => list.sort((a, b) => String(b.date).localeCompare(String(a.date))));
   return out;
+}
+
+/**
+ * Items that sold out but were never bought from a supplier (opening stock, or a purchase entered on the
+ * Purchases page without one). The supplier-based Sold Out list cannot see them, and the Items page hides
+ * anything with no stock, so they would vanish from both. Same row shape as the Sold Out page's rows.
+ */
+export function soldOutUnassigned(data = {}) {
+  const { items = [], purchases = [], purchaseBills = [] } = data;
+  const voidedP = new Set(purchaseBills.filter((b) => b.status === 'voided').map((b) => b.id));
+  const livePurchases = purchases.filter((p) => !voidedP.has(p.purchaseBillId));
+  // An item with a supplier-linked purchase is on the supplier's list already.
+  const withSupplier = new Set(livePurchases.filter((p) => p.supplierId).map((p) => p.itemId));
+
+  const salesBy = new Map();
+  saleItemRows(data).forEach((r) => {
+    if (!salesBy.has(r.itemId)) salesBy.set(r.itemId, []);
+    salesBy.get(r.itemId).push(r);
+  });
+
+  return items
+    .filter((i) => i.status !== 'archived' && !isServiceItem(i.id) && !withSupplier.has(i.id))
+    .map((item) => {
+      const bd = itemStockBreakdown(item.id, data);
+      if (bd.stock > 0 || !(bd.received > 0 || bd.sold > 0)) return null;
+      const sales = salesBy.get(item.id) || [];
+      const revenue = r2(sales.reduce((s, r) => s + r.revenue, 0));
+      // Damaged goods were bought too: their cost counts against the item, as on the supplier rows.
+      const cost = r2(sales.reduce((s, r) => s + r.cost, 0) + bd.damaged * (Number(item.costPrice) || 0));
+      const buys = livePurchases.filter((p) => p.itemId === item.id && p.date)
+        .map((p) => String(p.date).slice(0, 10)).sort();
+      const soldDates = sales.map((r) => r.soldDate).filter(Boolean).sort();
+      return {
+        key: `none|${item.id}`, itemId: item.id, itemName: item.name, unit: item.baseUnit || '',
+        supplierId: '', supplier: '',
+        qty: r2(bd.sold + bd.damaged), cost, revenue, profit: r2(revenue - cost),
+        buyDate: buys[0] || String(item.lastPurchaseDate || '').slice(0, 10),
+        soldDate: soldDates[soldDates.length - 1] || '',
+        customers: [...new Set(sales.map((r) => r.customer).filter(Boolean))],
+        damaged: bd.damaged,
+      };
+    })
+    .filter(Boolean);
 }
 
 /**

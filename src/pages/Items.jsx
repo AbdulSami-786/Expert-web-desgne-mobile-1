@@ -9,7 +9,7 @@ import {
   Card, Button, Modal, Empty, PageHead, SearchBar, Money, Pill, Confirm, Select,
 } from '../components/ui';
 import ItemForm from '../components/forms/ItemForm';
-import { itemStock, itemReceived, itemListTotals, supplierStockRows, isServiceItem } from '../lib/calc';
+import { itemStockBreakdown, itemListTotals, supplierStockRows, isServiceItem, soldOutUnassigned } from '../lib/calc';
 import { money, norm, fmtDate, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
@@ -46,13 +46,25 @@ export default function Items() {
       .filter((i) => !term || norm(i.name).includes(term) || norm(i.category).includes(term))
       .map((i) => {
         const sr = supplierRows?.get(i.id);
-        const stock = sr ? sr.available : itemStock(i.id, data);
+        const bd = itemStockBreakdown(i.id, data);
+        const stock = sr ? sr.available : bd.stock;
         const costPrice = sr ? sr.cost : i.costPrice;
+        // For one supplier: the damaged goods that were cut from THEIR stock (named on the entry; or any
+        // unnamed ones when they are the only supplier). Their "sold" figure counts damaged units too.
+        const lossFor = (data.stockLoss || []).filter((l) => l.itemId === i.id);
+        const onlySupplier = new Set((data.purchases || []).filter((p) => p.itemId === i.id && p.supplierId)
+          .map((p) => p.supplierId)).size <= 1;
+        const supDamaged = sr
+          ? r2(lossFor.filter((l) => (l.supplierId ? l.supplierId === supplier : onlySupplier))
+              .reduce((s, l) => s + (Number(l.qty) || 0), 0))
+          : 0;
         return {
           ...i,
           costPrice,
           stock,
-          received: sr ? sr.purchased : itemReceived(i.id, data),
+          damaged: sr ? supDamaged : bd.damaged,
+          sold: sr ? r2(Math.max(0, sr.sold - supDamaged)) : bd.sold,
+          received: sr ? sr.purchased : bd.received,
           low: Number(i.lowStockAlert) > 0 && stock <= Number(i.lowStockAlert),
           value: sr ? sr.value : r2(stock * (Number(costPrice) || 0)),
         };
@@ -66,10 +78,15 @@ export default function Items() {
   const available = useMemo(
     () => (showArchived ? rows : rows.filter((r) => Number(r.stock) > 0)), [rows, showArchived]);
   const availableValue = useMemo(() => r2(available.reduce((s, r) => s + r.value, 0)), [available]);
+  // All-time figures count every item bought, including the ones now sold out or fully damaged:
+  // "total received" is what was ever bought, not only what is still on the shelf.
+  const allTime = useMemo(() => itemListTotals(rows), [rows]);
   // Same entries as the Sold Out page: supplier + item pairs with nothing of that supplier left.
+  // Plus the items that sold out without ever being bought from a supplier.
   const soldOutCount = useMemo(
     () => (data.suppliers || []).filter((s) => s.status !== 'archived').reduce(
-      (n, s) => n + supplierStockRows(s.id, data).filter((r) => r.purchased > 0 && !(r.available > 0)).length, 0),
+      (n, s) => n + supplierStockRows(s.id, data).filter((r) => r.purchased > 0 && !(r.available > 0)).length, 0)
+      + soldOutUnassigned(data).length,
     [data]);
 
   const doArchive = async () => {
@@ -82,18 +99,20 @@ export default function Items() {
   usePrintShortcut(() => onPrint());
   const onPrint = () => printReport({
     title: 'Items', subtitle: `${available.length} items - stock value ${money(availableValue)}`, shopName: settings.shopName,
-    headers: ['Item', 'Category', { label: 'Received', align: 'r' }, { label: 'Available', align: 'r' },
+    headers: ['Item', 'Category', { label: 'Received', align: 'r' }, { label: 'Sold', align: 'r' },
+              { label: 'Damaged', align: 'r' }, { label: 'Available', align: 'r' },
               { label: 'Cost price', align: 'r' }, { label: 'Stock value', align: 'r' }],
-    rows: available.map((i) => [i.name, i.category || '', `${i.received} ${i.baseUnit}`, `${i.stock} ${i.baseUnit}`,
+    rows: available.map((i) => [i.name, i.category || '', `${i.received} ${i.baseUnit}`, `${i.sold} ${i.baseUnit}`,
+                                `${i.damaged} ${i.baseUnit}`, `${i.stock} ${i.baseUnit}`,
                                 money(i.costPrice), money(i.value)]),
-    totals: [`${available.length} items`, '', '', '', '', money(availableValue)],
+    totals: [`${available.length} items`, '', `${allTime.received} (all time)`, '', '', '', '', money(availableValue)],
   });
 
   const onExcel = () => {
     exportExcel('Items',
-      ['Item', 'Category', 'Base Unit', 'Alt Unit', 'Conversion', 'Cost Price', 'Total Received', 'Available', 'Low Alert', 'Stock Value'],
+      ['Item', 'Category', 'Base Unit', 'Alt Unit', 'Conversion', 'Cost Price', 'Total Received', 'Sold', 'Damaged', 'Available', 'Low Alert', 'Stock Value'],
       available.map((i) => [i.name, i.category, i.baseUnit, i.altUnit || '', i.conversionRate || '',
-                       Number(i.costPrice).toFixed(2), i.received, i.stock, i.lowStockAlert, i.value.toFixed(2)]),
+                       Number(i.costPrice).toFixed(2), i.received, i.sold, i.damaged, i.stock, i.lowStockAlert, i.value.toFixed(2)]),
       [`${settings.shopName} — Items`, `Total stock value: ${money(availableValue)}`]);
     toast('Items exported');
   };
@@ -120,6 +139,7 @@ export default function Items() {
                   <tr>
                     <th>Item</th><th>Category</th><th>Units</th>
                     <th className="r">Cost price</th><th className="r">Total received</th>
+                    <th className="r">Sold</th><th className="r">Damaged</th>
                     <th className="r">Available now</th>
                     <th className="r">Low alert</th><th className="r">Stock value</th>
                     <th style={{ width: 90 }}></th>
@@ -144,6 +164,12 @@ export default function Items() {
                       <td className="r"><Money value={i.costPrice} /></td>
                       <td className="r">
                         <span className="num">{i.received} {i.baseUnit}</span>
+                      </td>
+                      <td className="r muted"><span className="num">{i.sold} {i.baseUnit}</span></td>
+                      <td className="r">
+                        {i.damaged > 0
+                          ? <span className="num" style={{ color: 'var(--danger)' }}>−{i.damaged} {i.baseUnit}</span>
+                          : <span className="muted">—</span>}
                       </td>
                       <td className="r strong">
                         <span className="num" style={{ color: i.low ? 'var(--danger)' : undefined }}>
@@ -174,13 +200,21 @@ export default function Items() {
                 </tbody>
                 <tfoot>
                   <tr>
-                    <td colSpan={3}>{list.length} items</td>
+                    <td colSpan={3}>{list.length} in stock · {rows.length} items bought in all</td>
                     <td className="r">
-                      {money(tot.bought)}
-                      <div className="small muted" style={{ fontWeight: 400 }}>total bought</div>
+                      {money(allTime.bought)}
+                      <div className="small muted" style={{ fontWeight: 400 }}>total bought, all time</div>
                     </td>
-                    <td className="r num">{tot.received} {tot.unit}</td>
-                    <td className="r num">{tot.stock} {tot.unit}</td>
+                    <td className="r num">
+                      {allTime.received} {allTime.unit}
+                      <div className="small muted" style={{ fontWeight: 400 }}>received, all time</div>
+                    </td>
+                    <td className="r num">{allTime.sold} {allTime.unit}</td>
+                    <td className="r num">{allTime.damaged > 0 ? `−${allTime.damaged}` : '—'} {allTime.damaged > 0 ? allTime.unit : ''}</td>
+                    <td className="r num">
+                      {tot.stock} {tot.unit}
+                      <div className="small muted" style={{ fontWeight: 400 }}>available now</div>
+                    </td>
                     <td></td>
                     <td className="r">{money(listValue)}</td>
                     <td></td>
@@ -199,6 +233,7 @@ export default function Items() {
                   <div className="meta">
                     {i.low && <Pill status="due" label="Low stock" />}
                     <span className="muted">Received {i.received} {i.baseUnit}</span>
+                    {i.damaged > 0 && <span style={{ color: 'var(--danger)' }}>Damaged {i.damaged} {i.baseUnit}</span>}
                     <span style={{ color: i.low ? 'var(--danger)' : undefined, fontWeight: 600 }}>
                       Available {i.stock} {i.baseUnit}
                     </span>

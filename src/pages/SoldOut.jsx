@@ -9,7 +9,7 @@ import { useApp } from '../context/AppContext';
 import {
   Card, Button, Empty, PageHead, SearchBar, Money, Pill, Select,
 } from '../components/ui';
-import { supplierStockRows, supplierItemSales } from '../lib/calc';
+import { supplierStockRows, supplierItemSales, soldOutUnassigned } from '../lib/calc';
 import { money, norm, fmtDate, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
@@ -53,6 +53,8 @@ export default function SoldOut() {
           });
         });
     });
+    // Items never bought from a supplier that have sold out too (they would otherwise vanish).
+    soldOutUnassigned(data).forEach((r) => out.push(r));
     return out.sort((x, y) => String(y.soldDate).localeCompare(String(x.soldDate)) || x.itemName.localeCompare(y.itemName));
   }, [data, itemById]);
 
@@ -64,7 +66,7 @@ export default function SoldOut() {
   const rows = useMemo(() => {
     const term = norm(q);
     return source
-      .filter((g) => supplier === 'all' || g.supplierId === supplier)
+      .filter((g) => supplier === 'all' || (supplier === 'none' ? !g.supplierId : g.supplierId === supplier))
       .filter((g) => !term || norm(g.itemName).includes(term)
         || norm(g.supplier).includes(term) || g.customers.some((c) => norm(c).includes(term)));
   }, [source, q, supplier]);
@@ -101,7 +103,8 @@ export default function SoldOut() {
     });
   }
 
-  const reorder = (g) => nav(`/supplier/${g.supplierId}`);
+  // A supplier's page to order again; with no supplier, the Purchases page.
+  const reorder = (g) => nav(g.supplierId ? `/supplier/${g.supplierId}` : '/purchases');
 
   return (
     <>
@@ -110,6 +113,7 @@ export default function SoldOut() {
         <SearchBar value={q} onChange={setQ} placeholder="Search item, supplier or customer…" />
         <Select value={supplier} onChange={(e) => setSupplier(e.target.value)} style={{ width: 160 }}>
           <option value="all">All suppliers</option>
+          <option value="none">No supplier</option>
           {supplierList.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </Select>
         <Button icon={Download} onClick={onExcel} disabled={!rows.length}>Excel</Button>
@@ -145,7 +149,7 @@ export default function SoldOut() {
                           <div className="small muted">{g.customers.slice(0, 3).join(', ')}{g.customers.length > 3 ? '…' : ''}</div>
                         )}
                       </td>
-                      <td className="small">{g.supplier}</td>
+                      <td className="small">{g.supplier || <span className="muted">No supplier</span>}</td>
                       <td className="nowrap">{g.buyDate ? fmtDate(g.buyDate) : <span className="muted">—</span>}</td>
                       <td className="nowrap">{g.soldDate ? fmtDate(g.soldDate) : <span className="muted">—</span>}</td>
                       <td className="r num">{g.qty} {unitOf(g)}</td>
@@ -158,7 +162,7 @@ export default function SoldOut() {
                       </td>
                       <td>
                           <Button size="sm" icon={ShoppingCart} onClick={() => reorder(g)}
-                                  title="Open the supplier you bought it from">
+                                  title={g.supplierId ? 'Open the supplier you bought it from' : 'Record a new purchase'}>
                             Reorder
                           </Button>
                         </td>
