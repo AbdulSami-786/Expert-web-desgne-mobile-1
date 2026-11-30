@@ -143,11 +143,9 @@ export default function Items() {
                   <tr>
                     <th>Item</th><th>Category</th><th>Units</th>
                     <th className="r">Cost price</th><th className="r" title="Every purchase, all time. Damaged items are never added here.">Total received</th>
-                    <th className="r" title="Everything sold on normal and instalment bills is taken off">Sold</th>
-                    <th className="r" title="Total received minus everything sold">Available (after sold)</th>
                     <th className="r">Damaged</th>
                     <th className="r" title="Available minus damaged: what is on the shelf now">Total in stock</th>
-                    <th className="r">Low alert</th><th className="r">Stock value</th>
+                    <th className="r">Stock value</th>
                     <th style={{ width: 90 }}></th>
                   </tr>
                 </thead>
@@ -172,13 +170,6 @@ export default function Items() {
                         <span className="num">{i.received} {i.baseUnit}</span>
                       </td>
                       <td className="r">
-                        <span className="num">{i.sold > 0 ? `−${i.sold}` : '0'} {i.baseUnit}</span>
-                        {i.soldInst > 0 && (
-                          <div className="small muted">{i.soldInst} on instalment bills</div>
-                        )}
-                      </td>
-                      <td className="r"><span className="num">{i.afterSold} {i.baseUnit}</span></td>
-                      <td className="r">
                         {i.damaged > 0
                           ? <span className="num" style={{ color: 'var(--danger)' }}>−{i.damaged} {i.baseUnit}</span>
                           : <span className="muted">—</span>}
@@ -193,7 +184,6 @@ export default function Items() {
                           </div>
                         )}
                       </td>
-                      <td className="r muted">{Number(i.lowStockAlert) > 0 ? i.lowStockAlert : '—'}</td>
                       <td className="r strong"><Money value={i.value} /></td>
                       <td>
                         <div className="row-actions">
@@ -221,14 +211,11 @@ export default function Items() {
                       {allTime.received} {allTime.unit}
                       <div className="small muted" style={{ fontWeight: 400 }}>received, all time</div>
                     </td>
-                    <td className="r num">{allTime.sold > 0 ? `−${allTime.sold}` : '0'} {allTime.unit}</td>
-                    <td className="r num">{allTime.afterSold} {allTime.unit}</td>
                     <td className="r num">{allTime.damaged > 0 ? `−${allTime.damaged}` : '—'} {allTime.damaged > 0 ? allTime.unit : ''}</td>
                     <td className="r num">
                       {tot.stock} {tot.unit}
                       <div className="small muted" style={{ fontWeight: 400 }}>in stock now</div>
                     </td>
-                    <td></td>
                     <td className="r">{money(listValue)}</td>
                     <td></td>
                   </tr>
@@ -246,8 +233,6 @@ export default function Items() {
                   <div className="meta">
                     {i.low && <Pill status="due" label="Low stock" />}
                     <span className="muted">Received {i.received} {i.baseUnit}</span>
-                    <span className="muted">Sold {i.sold}</span>
-                    <span className="muted">Available {i.afterSold}</span>
                     {i.damaged > 0 && <span style={{ color: 'var(--danger)' }}>Damaged {i.damaged}</span>}
                     <span style={{ color: i.low ? 'var(--danger)' : undefined, fontWeight: 600 }}>
                       Total {i.stock} {i.baseUnit}
