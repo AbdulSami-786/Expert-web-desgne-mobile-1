@@ -10,7 +10,6 @@ import { useApp } from '../context/AppContext';
 import {
   Card, Button, Empty, PageHead, SearchBar, Money, Pill, Stat, RangePicker,
 } from '../components/ui';
-import { BalanceServiceModal } from '../components/forms/SimForms';
 import { balanceServices, rangeFor, inRange } from '../lib/calc';
 import { money, fmtDate, norm, r2 } from '../lib/format';
 import { exportExcel } from '../lib/exporters';
@@ -22,7 +21,6 @@ export default function BalanceService() {
   const [q, setQ] = useState('');
   const [preset, setPreset] = useState('month');
   const [custom, setCustom] = useState({ from: '', to: '' });
-  const [adding, setAdding] = useState(false);
 
   const range = useMemo(() => rangeFor(preset, custom), [preset, custom]);
 
@@ -71,7 +69,7 @@ export default function BalanceService() {
         <SearchBar value={q} onChange={setQ} placeholder="Search customer, SIM or bill…" />
         <RangePicker value={preset} onChange={setPreset} custom={custom} onCustomChange={setCustom} />
         <Button icon={Download} onClick={onExcel}>Excel</Button>
-        <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add Easyload</Button>
+        <Button variant="primary" icon={Plus} onClick={() => nav('/balance-service/new')}>Add Easyload</Button>
       </PageHead>
 
       <div className="stat-grid">
@@ -86,7 +84,7 @@ export default function BalanceService() {
           <Empty icon={Send} title={q ? 'No matching services' : 'No balance services yet'}
                  message={q ? `Nothing matches "${q}".`
                    : 'Sell balance to a customer: the amount comes off the SIM and a bill is made for them.'}
-                 action={!q ? <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add Easyload</Button> : null} />
+                 action={!q ? <Button variant="primary" icon={Plus} onClick={() => nav('/balance-service/new')}>Add Easyload</Button> : null} />
         ) : (
           <>
             <div className="table-wrap hide-mobile">
@@ -153,8 +151,6 @@ export default function BalanceService() {
           </>
         )}
       </Card>
-
-      <BalanceServiceModal open={adding} onClose={() => setAdding(false)} />
     </>
   );
 }
