@@ -5,7 +5,7 @@
 
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Send, Download, Wallet, TrendingUp, Smartphone } from 'lucide-react';
+import { Plus, Send, Download, Wallet, TrendingUp, Smartphone, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
   Card, Button, Empty, PageHead, SearchBar, Money, Pill, Stat, RangePicker,
@@ -14,6 +14,7 @@ import { BalanceServiceModal } from '../components/forms/SimForms';
 import { balanceServices, rangeFor, inRange } from '../lib/calc';
 import { money, fmtDate, norm, r2 } from '../lib/format';
 import { exportExcel } from '../lib/exporters';
+import { printSavedBalanceBill } from '../lib/balancePrint';
 
 export default function BalanceService() {
   const { data, settings, toast } = useApp();
@@ -42,6 +43,17 @@ export default function BalanceService() {
     total: r2(live.reduce((s, r) => s + r.total, 0)),
     due: r2(live.reduce((s, r) => s + r.due, 0)),
   }), [live]);
+
+  // Print one service's bill on the shop's receipt.
+  const onPrintRow = (r) => {
+    if (!printSavedBalanceBill(data, settings, r)) toast('Bill not found', 'error');
+  };
+  const printBtn = (r) => (
+    <button className="btn btn-ghost btn-sm" title={r.voided ? 'A voided bill cannot be printed' : 'Print this bill'}
+            disabled={r.voided} onClick={(e) => { e.stopPropagation(); onPrintRow(r); }}>
+      <Printer size={14} />
+    </button>
+  );
 
   const onExcel = () => {
     exportExcel('BalanceService',
@@ -84,6 +96,7 @@ export default function BalanceService() {
                     <th>Date</th><th>Bill</th><th>Customer</th><th>SIM</th>
                     <th className="r">Balance</th><th className="r">Profit</th>
                     <th className="r">Customer pays</th><th className="r">Due</th><th>Status</th>
+                    <th style={{ width: 44 }}></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -99,6 +112,7 @@ export default function BalanceService() {
                       <td className="r strong"><Money value={r.total} /></td>
                       <td className="r">{r.voided ? <span className="muted">—</span> : <Money value={r.due} />}</td>
                       <td><Pill status={r.voided ? 'voided' : r.status} /></td>
+                      <td><div className="row-actions" style={{ opacity: 1 }}>{printBtn(r)}</div></td>
                     </tr>
                   ))}
                 </tbody>
@@ -109,6 +123,7 @@ export default function BalanceService() {
                     <td className="r">{money(totals.profit)}</td>
                     <td className="r">{money(totals.total)}</td>
                     <td className="r">{money(totals.due)}</td>
+                    <td></td>
                     <td></td>
                   </tr>
                 </tfoot>
@@ -130,6 +145,7 @@ export default function BalanceService() {
                     <span style={{ color: 'var(--success)' }}>Profit {money(r.profit)}</span>
                     <span className="spacer" />
                     <Pill status={r.voided ? 'voided' : r.status} />
+                    <div className="row-actions" style={{ opacity: 1 }}>{printBtn(r)}</div>
                   </div>
                 </div>
               ))}

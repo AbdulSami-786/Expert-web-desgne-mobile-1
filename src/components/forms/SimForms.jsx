@@ -5,7 +5,7 @@
 //   BalanceServiceModal  sell balance to a customer: makes a bill and takes the balance off the SIM
 
 import { useEffect, useMemo, useState } from 'react';
-import { Save } from 'lucide-react';
+import { Save, Printer } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import api from '../../lib/api';
 import {
@@ -16,6 +16,7 @@ import OutdatedBackend from '../OutdatedBackend';
 import { useBackendFeature } from '../../lib/useBackendFeature';
 import { accountBalances, simSummaries } from '../../lib/calc';
 import { money, todayISO, r2 } from '../../lib/format';
+import { printBalanceBill } from '../../lib/balancePrint';
 
 const simLabel = (s) => `${s.name}${s.number ? ` · ${s.number}` : ''}`;
 
@@ -207,7 +208,7 @@ export function AddBalanceModal({ open, onClose, simId = '' }) {
 /* ------------------------------------------------------------------ */
 
 export function BalanceServiceModal({ open, onClose }) {
-  const { data, methods, activeParties, mutate, toast } = useApp();
+  const { data, methods, activeParties, mutate, toast, settings } = useApp();
   const support = useBackendFeature('saveSim', open);
   const choices = methods.filter((m) => m !== 'Cheque');
 
@@ -244,7 +245,8 @@ export function BalanceServiceModal({ open, onClose }) {
   const valid = Boolean(f.partyId) && Boolean(chosen) && amount > 0 && profit >= 0 && !problem;
   const outdated = support.state === 'old';
 
-  const submit = async () => {
+  // print = true: also print the bill on the receipt once it is saved ("Save & Print").
+  const submit = async (print = false) => {
     if (busy || !valid || outdated) return;
     setBusy(true);
     try {
@@ -253,6 +255,15 @@ export function BalanceServiceModal({ open, onClose }) {
         paidAmount: received, method: received > 0 ? f.method : '',
       }));
       toast(`Balance service saved${bill?.billNo ? ` — Bill ${bill.billNo}` : ''}`, 'success');
+      if (print && bill) {
+        // Built from what was just entered: the screen's own data does not hold this bill yet.
+        printBalanceBill({
+          bill, party: activeParties.find((p) => p.id === f.partyId), settings,
+          simLabel: `${chosen.sim.name}${chosen.sim.number ? ` · ${chosen.sim.number}` : ''}`,
+          total, paid: received,
+          payments: received > 0 ? [{ method: f.method, amount: received, note: 'Balance service' }] : [],
+        });
+      }
       onClose();
     } catch { /* toast shown */ } finally { setBusy(false); }
   };
@@ -263,7 +274,11 @@ export function BalanceServiceModal({ open, onClose }) {
              footer={
                <>
                  <Button onClick={onClose}>Cancel</Button>
-                 <Button variant="primary" icon={Save} onClick={submit} loading={busy}
+                 <Button icon={Printer} onClick={() => submit(true)} loading={busy}
+                         disabled={!valid || outdated}>
+                   Save &amp; Print
+                 </Button>
+                 <Button variant="primary" icon={Save} onClick={() => submit(false)} loading={busy}
                          disabled={!valid || outdated}>
                    Add Balance Service
                  </Button>
