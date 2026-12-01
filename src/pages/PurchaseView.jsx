@@ -53,7 +53,10 @@ export default function PurchaseView() {
     ? derivePurchaseBills(billRec.supplierId, data).find((b) => b.id === billRec.id) || null
     : null), [billRec, data]);
   const supplier = billRec ? data.suppliers.find((s) => s.id === billRec.supplierId) : null;
-  const lines = bill ? purchaseBillLines(bill.id, data) : (line ? [line] : []);
+  // Lines for an item deleted from the Items sheet are not shown; the bill's total is unchanged.
+  const lines = bill ? purchaseBillLines(bill.id, data)
+    : (line && data.items.some((i) => i.id === line.itemId) ? [line] : []);
+  const lineCount = bill ? data.purchases.filter((p) => p.purchaseBillId === bill.id).length : lines.length;
 
   // Newest entry first (the last one recorded on a day comes before the earlier ones).
   const newestFirst = (list) => [...list].reverse()
@@ -114,11 +117,12 @@ export default function PurchaseView() {
   const doDeleteLine = async () => {
     const l = deleteLine;
     setDeleteLine(null);
-    const lastOne = lines.length === 1;
+    const lastOne = lineCount === 1;
     await mutate(() => api.deletePurchase(l.id), 'Purchase line deleted').catch(() => {});
-    if (lastOne) nav('/purchases');
+    const another = lines.find((x) => x.id !== l.id);
+    if (lastOne || !another) nav('/purchases');
     // Deleted the line this page was opened by: carry on from another line.
-    else if (l.id === id) nav(`/purchase/${lines.find((x) => x.id !== l.id).id}`, { replace: true });
+    else if (l.id === id) nav(`/purchase/${another.id}`, { replace: true });
   };
 
   const doVoid = async () => {
@@ -371,7 +375,7 @@ export default function PurchaseView() {
         title="Delete this line?"
         message={deleteLine
           ? `${nameOf(deleteLine.itemId)} ${deleteLine.qty} @ ${money(deleteLine.costPrice)}. `
-            + (bill && lines.length > 1
+            + (bill && lineCount > 1
               ? `The stock comes back out and ${bill.purchaseNo}'s total drops by ${money(r2(deleteLine.qty * deleteLine.costPrice))}.`
               : bill
                 ? `This is the only line, so purchase ${bill.purchaseNo} is removed. `

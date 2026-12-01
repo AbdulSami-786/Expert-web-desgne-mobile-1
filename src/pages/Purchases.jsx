@@ -17,6 +17,7 @@ import PurchaseBillModal from '../components/forms/PurchaseBillModal';
 import PurchaseEditModal from '../components/forms/PurchaseEditModal';
 import SupplierPaymentModal from '../components/forms/SupplierPaymentModal';
 import { rangeFor, inRange, itemStock, lineReceivedQty } from '../lib/calc';
+import { withoutDeletedItems } from '../lib/itemVisibility';
 import { money, fmtDate, norm, todayISO, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
@@ -57,7 +58,8 @@ export default function Purchases() {
       return 10;
     };
     const billById = new Map((data.purchaseBills || []).map((b) => [b.id, b]));
-    return data.purchases
+    // Lines for an item deleted from the Items sheet are hidden (the sheet is not touched).
+    return withoutDeletedItems(data.purchases, data.items)
       .map((p) => ({
         ...p,
         item: data.items.find((i) => i.id === p.itemId),

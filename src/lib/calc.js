@@ -2142,9 +2142,13 @@ export function derivePurchaseBills(supplierId, {
   }).reverse();
 }
 
-/** The item lines of one purchase bill. */
-export function purchaseBillLines(purchaseBillId, { purchases = [] } = {}) {
-  return purchases.filter((p) => p.purchaseBillId === purchaseBillId);
+/**
+ * The item lines of one purchase bill. Lines for an item that was deleted from the Items sheet are left
+ * out (they would only show as a nameless "Item"); the bill's recorded total is not changed by that.
+ */
+export function purchaseBillLines(purchaseBillId, { purchases = [], items = null } = {}) {
+  const lines = purchases.filter((p) => p.purchaseBillId === purchaseBillId);
+  return Array.isArray(items) ? lines.filter((p) => items.some((i) => i.id === p.itemId)) : lines;
 }
 
 /**
@@ -2163,6 +2167,7 @@ export function supplierStatement(supplierId, data = {}, from = null, to = null)
   } = data;
   const supplier = suppliers.find((s) => s.id === supplierId);
   const itemName = (id) => items.find((i) => i.id === id)?.name || 'Item';
+  const itemKnown = (id) => items.some((i) => i.id === id);   // false: deleted from the Items sheet
   const billById = new Map(purchaseBills.map((b) => [b.id, b]));
   const rows = [];
 
@@ -2176,7 +2181,7 @@ export function supplierStatement(supplierId, data = {}, from = null, to = null)
   }
 
   purchaseBills.filter((b) => b.supplierId === supplierId).forEach((b) => {
-    const lines = purchases.filter((p) => p.purchaseBillId === b.id);
+    const lines = purchases.filter((p) => p.purchaseBillId === b.id && itemKnown(p.itemId));
     const summary = lines.map((l) => `${itemName(l.itemId)} ${l.qty} @ ${money2(l.costPrice)}`).join(', ');
     const ref = b.invoiceNo ? `${b.purchaseNo} · Inv ${b.invoiceNo}` : b.purchaseNo;
     rows.push(b.status === 'voided'
@@ -2209,7 +2214,8 @@ export function supplierStatement(supplierId, data = {}, from = null, to = null)
     rows.push({
       id: `sr-${r.id}`, date: r.date, type: 'return', returnId: r.id,
       title: bill ? `Returned to supplier — purchase ${bill.purchaseNo}` : 'Returned to supplier',
-      detail: `${itemName(r.itemId)} × ${r.qty}${r.note ? ` · ${r.note}` : ''}`,
+      // The money row always stays; only the name of a deleted item is not shown.
+      detail: itemKnown(r.itemId) ? `${itemName(r.itemId)} × ${r.qty}${r.note ? ` · ${r.note}` : ''}` : (r.note || ''),
       debit: 0, credit: r2(r.value),
     });
   });

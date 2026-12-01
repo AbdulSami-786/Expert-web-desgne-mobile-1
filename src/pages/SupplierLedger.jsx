@@ -245,7 +245,9 @@ export default function SupplierLedger() {
     if (partyId && await linkParty(partyId)) nav(`/bill/new?party=${partyId}`);
   };
 
+  // Lines for an item deleted from the Items sheet are not shown; the bill's total is unchanged.
   const openLines = openBill ? purchaseBillLines(openBill.id, data) : [];
+  const openLineCount = openBill ? data.purchases.filter((p) => p.purchaseBillId === openBill.id).length : 0;
 
   /** One purchase bill on paper: its lines, total, paid and due. */
   const printPurchase = (b) => {
@@ -761,7 +763,7 @@ export default function SupplierLedger() {
         title="Delete this line?"
         message={deleteLine && openBill
           ? `${itemName(deleteLine.itemId)} ${deleteLine.qty} @ ${money(deleteLine.costPrice)}. `
-            + (openLines.length > 1
+            + (openLineCount > 1
               ? `The stock comes back out and ${openBill.purchaseNo}'s total drops by ${money(r2(deleteLine.qty * deleteLine.costPrice))}.`
               : `This is the only line, so purchase ${openBill.purchaseNo} is removed. `
                 + "Any payment made on it stays on this supplier's account.")
