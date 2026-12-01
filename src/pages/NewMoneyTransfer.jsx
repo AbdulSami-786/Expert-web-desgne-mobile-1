@@ -6,16 +6,17 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Save, Printer } from 'lucide-react';
+import { Save, Printer, ArrowRightLeft, ArrowRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import api from '../lib/api';
+import { Button, Field, Input, Textarea, Modal, TypeAhead } from '../components/ui';
 import {
-  Card, Button, Field, Input, Select, Textarea, Modal, TypeAhead, PageHead,
-} from '../components/ui';
+  SvcHero, SvcStep, Tile, AmountInput, QuickChips, SumRow, CustomerCard,
+} from '../components/ServiceUI';
 import PartyForm from '../components/forms/PartyForm';
 import OutdatedBackend from '../components/OutdatedBackend';
 import { useBackendFeature } from '../lib/useBackendFeature';
-import { accountBalances, transferServices } from '../lib/calc';
+import { accountBalances, transferServices, deriveBills, partyDue } from '../lib/calc';
 import { money, todayISO, r2 } from '../lib/format';
 import { printSavedTransferBill } from '../lib/balancePrint';
 
@@ -39,16 +40,23 @@ export default function NewMoneyTransfer() {
   useEffect(() => { latest.current = data; }, [data]);
 
   const balances = useMemo(() => accountBalances(methods, data), [methods, data]);
+  const balanceOf = (m) => balances.find((b) => b.method === m)?.balance ?? 0;
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const put = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
+  const swap = () => setF((x) => ({ ...x, from: x.to, to: x.from }));
   const amount = r2(f.amount);
   const profit = r2(f.profit);
   const fee = r2(f.fee);
   const total = r2(amount + profit);
   const received = r2(f.received);
   const party = activeParties.find((p) => p.id === f.partyId);
-  const available = balances.find((b) => b.method === f.from)?.balance ?? 0;
+  const owes = useMemo(
+    () => (f.partyId ? partyDue(f.partyId, deriveBills(data.bills, data)) : 0), [f.partyId, data]);
+  const available = balanceOf(f.from);
   // What the customer hands over in the same account is there to be sent on.
   const usable = r2(available + (received > 0 && f.method === f.from ? received : 0));
+  const fromAfter = r2(available - amount - fee + (f.method === f.from ? received : 0));
+  const toAfter = r2(balanceOf(f.to) + amount + (f.method === f.to ? received : 0));
 
   let problem = '';
   if (f.from === f.to) problem = 'Choose two different accounts.';
@@ -81,111 +89,133 @@ export default function NewMoneyTransfer() {
     } catch { /* toast shown */ } finally { setBusy(false); }
   };
 
+  const accountTiles = (selected, other, key) => (
+    <div className="svc-tiles one">
+      {choices.map((m) => (
+        <Tile key={m} on={selected === m} disabled={other === m} title={m} sub={key === 'from' ? 'Money leaves' : 'Money arrives'}
+              bal={balanceOf(m)} low={balanceOf(m) <= 0} onClick={() => put(key)(m)} />
+      ))}
+    </div>
+  );
+
   return (
     <>
-      <PageHead title="New Transfer" subtitle="Move money between your accounts for a customer — a bill is made for them">
-        <Button icon={ArrowLeft} onClick={() => nav('/money-transfer')}>Easypaisa / JazzCash</Button>
-      </PageHead>
+      <SvcHero icon={ArrowRightLeft} title="New Transfer"
+               subtitle="Move money between your accounts for a customer — a bill is made for them"
+               onBack={() => nav('/money-transfer')} backLabel="Easypaisa / JazzCash" total={total} />
 
       {outdated && <OutdatedBackend what="money transfers for customers" onRecheck={support.recheck} />}
 
-      <div className="grid-2" style={{ alignItems: 'start' }}>
-        <Card title="Transfer details">
-          <Field label="Customer name" hint={party?.phone ? `Number: ${party.phone}` : 'Name and number are saved with the customer'}>
+      <div className="svc-layout">
+        <div className="svc-main">
+          <SvcStep n="1" title="Customer" hint="Name and number are saved with the customer">
             <TypeAhead items={activeParties} value={f.partyId} autoFocus
                        onChange={(id) => setF((x) => ({ ...x, partyId: id || '' }))}
                        getSub={(p) => p.phone || ''}
-                       placeholder="Search customer…"
+                       placeholder="Search customer by name or number…"
                        onAddNew={(name) => setNewParty(name)} addNewLabel="Add new customer" />
-          </Field>
+            <CustomerCard party={party} due={owes} />
+          </SvcStep>
 
-          <div className="form-grid">
-            <Field label="From account" hint={`Available: ${money(available)} — the money is cut from here`}>
-              <Select value={f.from} onChange={set('from')} options={choices} />
-            </Field>
-            <Field label="To account" hint="The money arrives in this account">
-              <Select value={f.to} onChange={set('to')} options={choices} />
-            </Field>
+          <SvcStep n="2" title="Move money" hint="Cut from one account, added to the other">
+            <div className="svc-flow">
+              <div>
+                <span className="svc-lbl">From</span>
+                {accountTiles(f.from, f.to, 'from')}
+              </div>
+              <button type="button" className="svc-flow-mid" onClick={swap} title="Swap accounts">
+                <ArrowRight size={18} />
+              </button>
+              <div>
+                <span className="svc-lbl">To</span>
+                {accountTiles(f.to, f.from, 'to')}
+              </div>
+            </div>
+          </SvcStep>
+
+          <SvcStep n="3" title="Amount">
+            <div className="svc-two">
+              <div>
+                <span className="svc-lbl">Amount to transfer</span>
+                <AmountInput value={f.amount} onChange={set('amount')} />
+                <QuickChips values={[500, 1000, 2000, 5000, 10000]} current={f.amount} onPick={put('amount')} />
+              </div>
+              <div>
+                <span className="svc-lbl">Our profit — charged on top</span>
+                <AmountInput value={f.profit} onChange={set('profit')} />
+                <QuickChips values={[10, 20, 50, 100]} current={f.profit} onPick={put('profit')} />
+              </div>
+            </div>
+            <div style={{ marginTop: 16, maxWidth: 320 }}>
+              <span className="svc-lbl">Charges we pay (optional) — comes off our profit</span>
+              <AmountInput small value={f.fee} onChange={set('fee')} />
+            </div>
+          </SvcStep>
+
+          <SvcStep n="4" title="Payment" hint="How the customer pays">
+            <div className="svc-tiles" style={{ marginBottom: 14 }}>
+              {choices.map((m) => (
+                <Tile key={m} compact on={f.method === m} title={m} onClick={() => put('method')(m)} />
+              ))}
+            </div>
+            <span className="svc-lbl">Received now</span>
+            <AmountInput small value={f.received} onChange={set('received')} />
+            <div className="svc-chips">
+              {total > 0 && (
+                <button type="button" className="svc-chip" onClick={() => put('received')(String(total))}>
+                  Full {money(total)}
+                </button>
+              )}
+              {f.received && (
+                <button type="button" className="svc-chip" onClick={() => put('received')('')}>Clear</button>
+              )}
+            </div>
+            <div className="svc-note">Leave empty to put it on the customer’s account.</div>
+          </SvcStep>
+
+          <SvcStep n="5" title="Date & other details">
+            <div className="svc-two">
+              <Field label="Date"><Input type="date" value={f.date} onChange={set('date')} /></Field>
+              <Field label="Other details">
+                <Textarea value={f.note} onChange={set('note')} rows={1}
+                          placeholder="Optional — receiver's name or number, reference" />
+              </Field>
+            </div>
+          </SvcStep>
+        </div>
+
+        <aside className="svc-side">
+          <div className="svc-sum">
+            <div className="svc-sum-top">
+              <div className="l">Customer bill</div>
+              <div className="v">{money(total)}</div>
+              <div className="s">{party ? party.name : 'Choose a customer'}</div>
+            </div>
+            <div className="svc-sum-body">
+              <SumRow label={`Moved ${f.from} → ${f.to}`} value={money(amount)} />
+              <SumRow label="Our profit" value={money(profit)} tone="pos" />
+              <SumRow label="Charges we pay" value={money(fee)} />
+              <SumRow label="Profit after charges" value={money(r2(profit - fee))} tone={profit - fee < 0 ? 'neg' : 'pos'} />
+              <SumRow hr label="Received now" value={money(received)} />
+              <SumRow label="Left to collect" value={money(r2(Math.max(0, total - received)))}
+                      tone={total - received > 0.004 ? 'neg' : ''} />
+              <SumRow hr label={`${f.from} after`} value={money(fromAfter)} tone={fromAfter < 0 ? 'neg' : ''} />
+              <SumRow label={`${f.to} after`} value={money(toAfter)} />
+            </div>
+            <div className="svc-sum-foot">
+              {problem && amount > 0 && <div className="svc-problem">{problem}</div>}
+              <Button variant="primary" className="btn-lg btn-block" icon={Save} onClick={() => submit(false)}
+                      loading={busy} disabled={!valid || outdated}>
+                Transfer
+              </Button>
+              <Button className="btn-block" icon={Printer} onClick={() => submit(true)} loading={busy}
+                      disabled={!valid || outdated}>
+                Save &amp; Print
+              </Button>
+              <Button variant="ghost" className="btn-block" onClick={() => nav('/money-transfer')}>Cancel</Button>
+            </div>
           </div>
-
-          <div className="form-grid">
-            <Field label="Amount" hint="Moved between the two accounts">
-              <Input type="number" min="0" step="any" value={f.amount} onChange={set('amount')} placeholder="0" />
-            </Field>
-            <Field label="Our profit" hint="Charged to the customer on top">
-              <Input type="number" min="0" step="any" value={f.profit} onChange={set('profit')} placeholder="0" />
-            </Field>
-          </div>
-
-          <div className="form-grid">
-            <Field label="Charges we pay" hint="Optional — what the vendor takes; it comes off our profit">
-              <Input type="number" min="0" step="any" value={f.fee} onChange={set('fee')} placeholder="0" />
-            </Field>
-            <Field label="Date">
-              <Input type="date" value={f.date} onChange={set('date')} />
-            </Field>
-          </div>
-
-          <Field label="Other details">
-            <Textarea value={f.note} onChange={set('note')} rows={2}
-                      placeholder="Optional — e.g. receiver's name or number, reference" />
-          </Field>
-        </Card>
-
-        <Card title="Payment">
-          <Field label="Payment method" hint="How the customer pays — the money goes into this account">
-            <Select value={f.method} onChange={set('method')} options={choices} />
-          </Field>
-          <Field label="Received now"
-                 hint={total > 0
-                   ? <>Leave empty to put it on the customer’s account.{' '}
-                       <a href="#full" onClick={(e) => { e.preventDefault(); setF((x) => ({ ...x, received: String(total) })); }}>
-                         Full {money(total)}
-                       </a></>
-                   : 'Leave empty to put it on the customer’s account'}>
-            <Input type="number" min="0" step="any" value={f.received} onChange={set('received')} placeholder="0" />
-          </Field>
-
-          <div style={{
-            padding: '10px 13px', background: 'var(--neutral-bg)', borderRadius: 'var(--r)',
-            fontSize: 13, display: 'grid', gap: 6, marginBottom: 12,
-          }}>
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <span>Customer</span><strong>{party?.name || '—'}</strong>
-            </div>
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <span>Customer bill (amount + profit)</span><strong>{money(total)}</strong>
-            </div>
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <span>Left to collect</span><strong>{money(r2(Math.max(0, total - received)))}</strong>
-            </div>
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <span>{f.from} after</span>
-              <strong>{money(r2(available - amount - fee + (f.method === f.from ? received : 0)))}</strong>
-            </div>
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <span>{f.to} after</span>
-              <strong>{money(r2((balances.find((b) => b.method === f.to)?.balance ?? 0) + amount
-                + (f.method === f.to ? received : 0)))}</strong>
-            </div>
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <span>Profit after charges</span><strong>{money(r2(profit - fee))}</strong>
-            </div>
-          </div>
-
-          {problem && <div style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 10 }}>{problem}</div>}
-
-          <div className="row wrap" style={{ justifyContent: 'flex-end' }}>
-            <Button onClick={() => nav('/money-transfer')}>Cancel</Button>
-            <Button icon={Printer} onClick={() => submit(true)} loading={busy} disabled={!valid || outdated}>
-              Save &amp; Print
-            </Button>
-            <Button variant="primary" icon={Save} onClick={() => submit(false)} loading={busy}
-                    disabled={!valid || outdated}>
-              Transfer
-            </Button>
-          </div>
-        </Card>
+        </aside>
       </div>
 
       <Modal open={newParty !== null} title="Add New Customer" onClose={() => setNewParty(null)}>
