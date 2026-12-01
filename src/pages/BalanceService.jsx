@@ -1,4 +1,4 @@
-// Balance Service — mobile balance sold to customers.
+// Easyload (Balance Service) — mobile balance sold to customers.
 //
 // Each service is a real bill: it shows in All Bills, the customer's ledger and the Ledger Book, and
 // the customer pays (or owes) like on any other bill. The balance comes off the chosen SIM.
@@ -60,18 +60,18 @@ export default function BalanceService() {
       ['Date', 'Bill', 'Customer', 'SIM', 'Balance', 'Profit', 'Customer pays', 'Still due', 'Status'],
       rows.map((r) => [fmtDate(r.date), r.billNo, r.party, r.sim, r.amount.toFixed(2), r.profit.toFixed(2),
         r.total.toFixed(2), r.voided ? '' : r.due.toFixed(2), r.voided ? 'voided' : r.status]),
-      [`${settings.shopName} — Balance Service`, `Profit: ${money(totals.profit)}`]);
+      [`${settings.shopName} — Easyload`, `Profit: ${money(totals.profit)}`]);
     toast('Balance services exported');
   };
 
   return (
     <>
-      <PageHead title="Balance Service"
+      <PageHead title="Easyload"
                 subtitle={`${live.length} ${live.length === 1 ? 'service' : 'services'} · ${money(totals.profit)} profit`}>
         <SearchBar value={q} onChange={setQ} placeholder="Search customer, SIM or bill…" />
         <RangePicker value={preset} onChange={setPreset} custom={custom} onCustomChange={setCustom} />
         <Button icon={Download} onClick={onExcel}>Excel</Button>
-        <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add Balance Service</Button>
+        <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add Easyload</Button>
       </PageHead>
 
       <div className="stat-grid">
@@ -86,7 +86,7 @@ export default function BalanceService() {
           <Empty icon={Send} title={q ? 'No matching services' : 'No balance services yet'}
                  message={q ? `Nothing matches "${q}".`
                    : 'Sell balance to a customer: the amount comes off the SIM and a bill is made for them.'}
-                 action={!q ? <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add Balance Service</Button> : null} />
+                 action={!q ? <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add Easyload</Button> : null} />
         ) : (
           <>
             <div className="table-wrap hide-mobile">

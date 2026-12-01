@@ -270,7 +270,7 @@ export function BalanceServiceModal({ open, onClose }) {
 
   return (
     <>
-      <Modal open={open} title="Add Balance Service" onClose={onClose}
+      <Modal open={open} title="Add Easyload" onClose={onClose}
              footer={
                <>
                  <Button onClick={onClose}>Cancel</Button>
@@ -280,7 +280,7 @@ export function BalanceServiceModal({ open, onClose }) {
                  </Button>
                  <Button variant="primary" icon={Save} onClick={() => submit(false)} loading={busy}
                          disabled={!valid || outdated}>
-                   Add Balance Service
+                   Add Easyload
                  </Button>
                </>
              }>

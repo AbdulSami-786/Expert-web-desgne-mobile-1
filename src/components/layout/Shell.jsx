@@ -29,6 +29,7 @@ const NAV = [
     items: [
       { to: '/',           icon: LayoutDashboard, label: 'Dashboard', end: true },
       { to: '/bill/new',   icon: FilePlus2,       label: 'New Bill' },
+      { to: '/balance-service', icon: Send,       label: 'Easyload' },
       { to: '/bills',      icon: Receipt,         label: 'All Bills' },
       { to: '/returns',    icon: RotateCcw,       label: 'Returns' },
     ],
@@ -58,7 +59,6 @@ const NAV = [
     label: 'Mobile Balance',
     items: [
       { to: '/balance',         icon: Smartphone, label: 'Balance' },
-      { to: '/balance-service', icon: Send,       label: 'Balance Service' },
     ],
   },
   {

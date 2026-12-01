@@ -17,7 +17,8 @@ export const PAGE_GROUPS = [
     pages: [
       { key: 'dashboard', label: 'Dashboard', to: '/' },
       { key: 'new-bill',  label: 'New Bill',  to: '/bill/new' },
-      { key: 'bills',     label: 'All Bills', to: '/bills' },
+      { key: 'balance-service', label: 'Easyload', to: '/balance-service' },
+      { key: 'bills',    label: 'All Bills', to: '/bills' },
       { key: 'returns',   label: 'Returns',   to: '/returns' },
     ],
   },
@@ -46,7 +47,6 @@ export const PAGE_GROUPS = [
     label: 'Mobile Balance',
     pages: [
       { key: 'balance',         label: 'Balance',         to: '/balance' },
-      { key: 'balance-service', label: 'Balance Service', to: '/balance-service' },
     ],
   },
   {

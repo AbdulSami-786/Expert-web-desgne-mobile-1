@@ -20,6 +20,7 @@ const GROUPS = [
   {
     label: 'Billing',
     items: [
+      { to: '/balance-service', icon: Send, label: 'Easyload', desc: 'Sell mobile balance to customers' },
       { to: '/bills',   icon: Receipt,  label: 'All Bills',  desc: 'Search every bill' },
       { to: '/returns', icon: RotateCcw, label: 'Returns',   desc: 'Returns against bills' },
     ],
@@ -45,7 +46,6 @@ const GROUPS = [
     label: 'Mobile Balance',
     items: [
       { to: '/balance',         icon: Smartphone, label: 'Balance',         desc: 'Your SIMs, their balance and history' },
-      { to: '/balance-service', icon: Send,       label: 'Balance Service', desc: 'Sell balance to customers' },
     ],
   },
   {

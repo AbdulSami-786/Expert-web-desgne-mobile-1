@@ -82,7 +82,7 @@ export default function SimLedger() {
       <Card tight>
         {!display.length ? (
           <Empty icon={Smartphone} title="No history yet"
-                 message="Add balance to this SIM, or sell some from the Balance Service page."
+                 message="Add balance to this SIM, or sell some from the Easyload page."
                  action={!archived ? <Button variant="primary" icon={PlusCircle} onClick={() => setTopUp(true)}>Add Balance</Button> : null} />
         ) : (
           <>
