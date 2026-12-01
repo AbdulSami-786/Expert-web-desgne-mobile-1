@@ -134,12 +134,14 @@ export default function SupplierLedger() {
     })
     .filter((r) => !term || norm(r.name).includes(term))
     .sort((a, b) => a.name.localeCompare(b.name)), [id, data, term, salesByItem]);
+  // Three separate lists. Damaged is never mixed into Sold or Out of stock: an item that was only
+  // written off as damaged shows under Damaged, not under Out of stock.
+  const [stockTab, setStockTab] = useState('available');
   const inStockRows = stockRows.filter((r) => r.available > 0);
-  const noStockRows = stockRows.filter((r) => !(r.available > 0));
+  const noStockRows = stockRows.filter((r) => !(r.available > 0) && (r.soldUnits > 0 || !(r.damaged > 0)));
+  const damagedRows = stockRows.filter((r) => r.damaged > 0);
+  const shownStock = { available: inStockRows, out: noStockRows, damaged: damagedRows }[stockTab];
   const stockTotals = useMemo(() => ({
-    purchased: r2(stockRows.reduce((s, r) => s + r.purchased, 0)),
-    sold: r2(stockRows.reduce((s, r) => s + r.sold, 0)),
-    available: r2(stockRows.reduce((s, r) => s + r.available, 0)),
     value: r2(stockRows.reduce((s, r) => s + r.value, 0)),
     saleAmount: r2(stockRows.reduce((s, r) => s + r.saleAmount, 0)),
   }), [stockRows]);
@@ -360,12 +362,28 @@ export default function SupplierLedger() {
       </div>
 
       <Card title="Stock from this supplier"
-            subtitle={`${inStockRows.length} items available · ${noStockRows.length} out of stock · ${money(stockTotals.value)} stock left at cost · ${money(stockTotals.saleAmount)} sold so far — tap an item to see its sales`}
+            subtitle={`${inStockRows.length} available · ${noStockRows.length} out of stock · ${damagedRows.length} damaged · ${money(stockTotals.value)} stock left at cost · ${money(stockTotals.saleAmount)} sold so far — tap an item to see its sales`}
             tight>
         {!stockRows.length ? (
           <Empty icon={Package} title={term ? 'No matching items' : 'No stock bought yet'}
                  message={term ? `Nothing matches "${q}".` : 'Items you buy from this supplier will show here, with how much is sold and left.'} />
         ) : (
+          <>
+          <div className="seg" style={{ margin: '10px 12px', flexWrap: 'wrap' }}>
+            {[['available', 'Available', inStockRows], ['out', 'Out of stock', noStockRows], ['damaged', 'Damaged', damagedRows]]
+              .map(([value, label, list]) => (
+                <button key={value} className={stockTab === value ? 'active' : ''} onClick={() => setStockTab(value)}>
+                  {label} <span className="muted small">({list.length})</span>
+                </button>
+              ))}
+          </div>
+          {!({ available: inStockRows, out: noStockRows, damaged: damagedRows }[stockTab]).length ? (
+            <Empty icon={Package}
+                   title={{ available: 'Nothing in stock', out: 'Nothing is out of stock', damaged: 'No damaged items' }[stockTab]}
+                   message={{ available: 'Every item bought from this supplier is sold out or damaged.',
+                     out: 'Items that sell out will be listed here.',
+                     damaged: 'Damaged stock logged against this supplier will be listed here.' }[stockTab]} />
+          ) : (
           <div className="table-wrap">
             <table className="tbl">
               <thead>
@@ -373,19 +391,15 @@ export default function SupplierLedger() {
                   <th>Item</th><th>Bought on</th><th>Sold on</th>
                   <th className="r">Bought</th><th className="r">Sold</th>
                   <th className="r">Sale amount</th>
-                  <th className="r">Available</th><th className="r">Cost</th><th className="r">Stock value</th>
+                  {stockTab === 'damaged'
+                    ? <><th className="r">Damaged</th><th className="r">Cost</th><th className="r">Loss at cost</th></>
+                    : <><th className="r">Available</th><th className="r">Cost</th><th className="r">Stock value</th></>}
                 </tr>
               </thead>
-              {[['Available', inStockRows, false], ['Out of stock', noStockRows, true]]
-                .filter(([, list]) => list.length > 0)
+              {[[stockTab, { available: inStockRows, out: noStockRows, damaged: damagedRows }[stockTab],
+                 stockTab !== 'available']]
                 .map(([label, list, out]) => (
                   <tbody key={label}>
-                    <tr>
-                      <td colSpan={9} style={{ fontWeight: 700, background: 'var(--bg-subtle, rgba(0,0,0,0.03))',
-                                               color: out ? 'var(--danger)' : undefined }}>
-                        {label} <span className="muted small" style={{ fontWeight: 500 }}>({list.length})</span>
-                      </td>
-                    </tr>
                     {list.map((r) => {
                       const open = openItems.has(r.itemId);
                       return (
@@ -400,15 +414,27 @@ export default function SupplierLedger() {
                             <td className="nowrap small">{r.buyDate ? fmtDate(r.buyDate) : <span className="muted">—</span>}</td>
                             <td className="nowrap small">{r.soldDate ? fmtDate(r.soldDate) : <span className="muted">—</span>}</td>
                             <td className="r num">{r.purchased} {r.unit}</td>
-                            <td className="r num">{r.sold} {r.unit}</td>
+                            <td className="r num">{r.soldUnits} {r.unit}</td>
                             <td className="r">{r.saleAmount > 0 ? <Money value={r.saleAmount} /> : <span className="muted">—</span>}</td>
-                            <td className="r strong">
-                              <span className="num" style={{ color: out ? 'var(--danger)' : undefined }}>
-                                {r.available} {r.unit}
-                              </span>
-                            </td>
-                            <td className="r"><Money value={r.cost} /></td>
-                            <td className="r strong"><Money value={r.value} /></td>
+                            {stockTab === 'damaged' ? (
+                              <>
+                                <td className="r strong">
+                                  <span className="num" style={{ color: 'var(--danger)' }}>{r.damaged} {r.unit}</span>
+                                </td>
+                                <td className="r"><Money value={r.cost} /></td>
+                                <td className="r strong"><Money value={r.damaged * r.cost} /></td>
+                              </>
+                            ) : (
+                              <>
+                                <td className="r strong">
+                                  <span className="num" style={{ color: out ? 'var(--danger)' : undefined }}>
+                                    {r.available} {r.unit}
+                                  </span>
+                                </td>
+                                <td className="r"><Money value={r.cost} /></td>
+                                <td className="r strong"><Money value={r.value} /></td>
+                              </>
+                            )}
                           </tr>
                           {open && (
                             <tr>
@@ -435,8 +461,8 @@ export default function SupplierLedger() {
                                   </table>
                                 ) : (
                                   <div className="small muted" style={{ padding: '8px 0' }}>
-                                    {r.sold > 0
-                                      ? `${r.sold} ${r.unit} sold, but those sales were not tied to this supplier when billed.`
+                                    {r.soldUnits > 0
+                                      ? `${r.soldUnits} ${r.unit} sold, but those sales were not tied to this supplier when billed.`
                                       : 'Nothing sold from this supplier yet.'}
                                   </div>
                                 )}
@@ -450,17 +476,29 @@ export default function SupplierLedger() {
                 ))}
               <tfoot>
                 <tr>
-                  <td colSpan={3}>{stockRows.length} items</td>
-                  <td className="r">{stockTotals.purchased}</td>
-                  <td className="r">{stockTotals.sold}</td>
-                  <td className="r">{money(stockTotals.saleAmount)}</td>
-                  <td className="r">{stockTotals.available}</td>
-                  <td></td>
-                  <td className="r">{money(stockTotals.value)}</td>
+                  <td colSpan={3}>{shownStock.length} items</td>
+                  <td className="r">{r2(shownStock.reduce((s, r) => s + r.purchased, 0))}</td>
+                  <td className="r">{r2(shownStock.reduce((s, r) => s + r.soldUnits, 0))}</td>
+                  <td className="r">{money(shownStock.reduce((s, r) => s + r.saleAmount, 0))}</td>
+                  {stockTab === 'damaged' ? (
+                    <>
+                      <td className="r">{r2(shownStock.reduce((s, r) => s + r.damaged, 0))}</td>
+                      <td></td>
+                      <td className="r">{money(shownStock.reduce((s, r) => s + r.damaged * r.cost, 0))}</td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="r">{r2(shownStock.reduce((s, r) => s + r.available, 0))}</td>
+                      <td></td>
+                      <td className="r">{money(shownStock.reduce((s, r) => s + r.value, 0))}</td>
+                    </>
+                  )}
                 </tr>
               </tfoot>
             </table>
           </div>
+          )}
+          </>
         )}
       </Card>
 

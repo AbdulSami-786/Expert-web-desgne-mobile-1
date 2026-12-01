@@ -15,6 +15,7 @@ import {
 import OutdatedBackend from '../components/OutdatedBackend';
 import { useBackendFeature } from '../lib/useBackendFeature';
 import { rangeFor, inRange, itemStock, stockBySupplier } from '../lib/calc';
+import { withoutDeletedItems } from '../lib/itemVisibility';
 import { money, fmtDate, norm, todayISO, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
@@ -34,7 +35,8 @@ export default function StockLoss() {
 
   const rows = useMemo(() => {
     const term = norm(q);
-    return data.stockLoss
+    // Entries for an item that was deleted from the Items sheet are hidden (the sheet is not touched).
+    return withoutDeletedItems(data.stockLoss, data.items)
       .map((l) => ({ ...l, item: data.items.find((i) => i.id === l.itemId) }))
       .filter((l) => inRange(l.date, range.from, range.to))
       .filter((l) => !term || norm(l.item?.name).includes(term) || norm(l.reason).includes(term))

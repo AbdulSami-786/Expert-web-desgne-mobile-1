@@ -622,7 +622,9 @@ export function supplierStockRows(supplierId, {
   const voidedBill = new Set(bills.filter((b) => b.status === 'voided').map((b) => b.id));
   const voidedPurchase = new Set(purchaseBills.filter((b) => b.status === 'voided').map((b) => b.id));
   const live = purchases.filter((p) => !voidedPurchase.has(p.purchaseBillId));
-  const itemIds = [...new Set(live.filter((p) => p.supplierId === supplierId).map((p) => p.itemId))];
+  // Items deleted from the Items sheet are skipped: they would only show up as a nameless "Item".
+  const itemIds = [...new Set(live.filter((p) => p.supplierId === supplierId).map((p) => p.itemId))]
+    .filter((id) => items.some((i) => i.id === id));
 
   return itemIds.map((itemId) => {
     const item = items.find((i) => i.id === itemId);
