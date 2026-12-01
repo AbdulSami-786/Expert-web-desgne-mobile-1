@@ -18,6 +18,7 @@ export const PAGE_GROUPS = [
       { key: 'dashboard', label: 'Dashboard', to: '/' },
       { key: 'new-bill',  label: 'New Bill',  to: '/bill/new' },
       { key: 'balance-service', label: 'Easyload', to: '/balance-service' },
+      { key: 'money-transfer', label: 'Easypaisa/JazzCash', to: '/money-transfer' },
       { key: 'bills',    label: 'All Bills', to: '/bills' },
       { key: 'returns',   label: 'Returns',   to: '/returns' },
     ],
@@ -105,7 +106,7 @@ const ROUTE_RULES = [
   [/^\/bill\/new(\/|$)/,      'new-bill'],
   [/^\/bill\/[^/]+\/edit$/,   'new-bill'],
   [/^\/bills$/,               'bills'],
-  [/^\/bill\/[^/]+$/,         ['bills', 'parties', 'outstanding', 'cheques', 'dashboard', 'ledger-book', 'new-bill', 'balance-service']],
+  [/^\/bill\/[^/]+$/,         ['bills', 'parties', 'outstanding', 'cheques', 'dashboard', 'ledger-book', 'new-bill', 'balance-service', 'money-transfer']],
   [/^\/returns(\/|$)/,        'returns'],
   [/^\/parties$/,             'parties'],
   [/^\/party\/[^/]+$/,        ['parties', 'outstanding', 'dashboard', 'ledger-book', 'bills', 'cheques']],
@@ -122,6 +123,7 @@ const ROUTE_RULES = [
   [/^\/assets(\/|$)/,         'assets'],
   [/^\/investments(\/|$)/,    'investments'],
   [/^\/balance-service(\/|$)/, 'balance-service'],
+  [/^\/money-transfer(\/|$)/, 'money-transfer'],
   [/^\/balance(\/|$)/,        'balance'],   // not /balance-sheet: that needs its own / or end
   [/^\/items(\/|$)/,          'items'],
   [/^\/sold-out(\/|$)/,       'items'],   // same permission as Items

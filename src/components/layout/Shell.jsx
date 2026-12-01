@@ -13,7 +13,7 @@ import {
   ClipboardList, UserCog, CreditCard, Boxes, ShoppingCart, Building2,
   Settings as SettingsIcon, LogOut, Download, CalendarCheck, Plus,
   CalendarClock, PiggyBank, MoreHorizontal, WifiOff, RefreshCw, ScrollText, Truck, ShieldCheck, Lock, PackageX, ListChecks,
-  Smartphone, Send, Banknote,
+  Smartphone, Send, Banknote, ArrowRightLeft,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Toasts, Button, Skeleton, Empty } from '../ui';
@@ -30,6 +30,7 @@ const NAV = [
       { to: '/',           icon: LayoutDashboard, label: 'Dashboard', end: true },
       { to: '/bill/new',   icon: FilePlus2,       label: 'New Bill' },
       { to: '/balance-service', icon: Send,       label: 'Easyload' },
+      { to: '/money-transfer', icon: ArrowRightLeft, label: 'Easypaisa/JazzCash' },
       { to: '/bills',      icon: Receipt,         label: 'All Bills' },
       { to: '/returns',    icon: RotateCcw,       label: 'Returns' },
     ],

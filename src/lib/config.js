@@ -25,7 +25,7 @@ export const IS_DESKTOP =
 // Open this link in a browser: it must show version 1.15.0 and list "lossSupplier", "transferService", "mobileBalance", "bulkCleanup", "addOldSales" and "deleteAsset" among the features. If it shows an older version the Sheet script is still the old Code.gs: paste apps-script/Code.gs into Apps Script and deploy a NEW version first.
 // (The previous customer's deployment URLs were removed from here so the two shops cannot be mixed up.)
 const SCRIPT_URL =
-  'https://script.google.com/macros/s/AKfycbwtcxuZWksqhzDHRGPKbtZ02vIaLUUamCpMCosbyP09rAnRfblEGG0u67j6r66tATzw/exec';
+  'https://script.google.com/macros/s/AKfycby5ljUewphv8IPAt2dSkHKb4X-lKsq-GJgsawx_ikgvc5Prpk6OAAokeniuhgjdh7HD/exec';
 
 // Subscription control. See admin-dashboard/SETUP.md: deploy the license server, add this shop as a
 // client in the Admin Dashboard, then paste the two values here and rebuild.

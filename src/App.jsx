@@ -36,6 +36,8 @@ import Balance      from './pages/Balance';
 import SimLedger    from './pages/SimLedger';
 import BalanceService from './pages/BalanceService';
 import NewEasyload from './pages/NewEasyload';
+import MoneyTransfer from './pages/MoneyTransfer';
+import NewMoneyTransfer from './pages/NewMoneyTransfer';
 import ProfitReport from './pages/ProfitReport';
 import Audit        from './pages/Audit';
 import ActivityLog  from './pages/ActivityLog';
@@ -100,6 +102,8 @@ function Router() {
         <Route path="balance/:id"       element={<SimLedger />} />
         <Route path="balance-service"   element={<BalanceService />} />
         <Route path="balance-service/new" element={<NewEasyload />} />
+        <Route path="money-transfer"    element={<MoneyTransfer />} />
+        <Route path="money-transfer/new" element={<NewMoneyTransfer />} />
         <Route path="profit"            element={<ProfitReport />} />
         <Route path="audit"             element={<Audit />} />
         <Route path="activity"          element={<ActivityLog />} />

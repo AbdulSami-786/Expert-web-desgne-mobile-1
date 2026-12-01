@@ -7,7 +7,7 @@ import {
   Receipt, RotateCcw, Package, ShoppingCart, Boxes, UserCog, Wallet,
   Building2, CreditCard, Landmark, BookOpen, Scale, TrendingUp, ClipboardList,
   ScrollText, Settings as SettingsIcon, LogOut, Download, CalendarCheck,
-  CalendarClock, PiggyBank, ChevronRight, BookUser, Truck, ShieldCheck, PackageX, ListChecks, Smartphone, Send, Banknote,
+  CalendarClock, PiggyBank, ChevronRight, BookUser, Truck, ShieldCheck, PackageX, ListChecks, Smartphone, Send, Banknote, ArrowRightLeft,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { canAccessPath } from '../lib/access';
@@ -21,6 +21,7 @@ const GROUPS = [
     label: 'Billing',
     items: [
       { to: '/balance-service', icon: Send, label: 'Easyload', desc: 'Sell mobile balance to customers' },
+      { to: '/money-transfer', icon: ArrowRightLeft, label: 'Easypaisa/JazzCash', desc: 'Money transfers for customers' },
       { to: '/bills',   icon: Receipt,  label: 'All Bills',  desc: 'Search every bill' },
       { to: '/returns', icon: RotateCcw, label: 'Returns',   desc: 'Returns against bills' },
     ],

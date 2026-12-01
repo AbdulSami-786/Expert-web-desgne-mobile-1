@@ -1270,6 +1270,38 @@ export function balanceServices(data = {}) {
     .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.billNo).localeCompare(String(a.billNo)));
 }
 
+/**
+ * Every money transfer done for a customer (the Easypaisa/JazzCash tab), newest first: the accounts it moved
+ * between, the amount, our profit, the charges paid to the vendor, and what the customer has paid / still owes
+ * on the bill it made. A plain account-to-account transfer has no customer, so it is not listed here.
+ */
+export function transferServices(data = {}) {
+  const { transfers = [], bills = [], billItems = [], parties = [] } = data;
+  const derived = new Map(deriveBills(bills, data).map((b) => [b.id, b]));
+  return transfers
+    .filter((t) => t.partyId && t.billId)
+    .map((t) => {
+      const bill = bills.find((b) => b.id === t.billId);
+      if (!bill) return null;
+      const party = parties.find((p) => p.id === t.partyId);
+      const line = billItems.find((bi) => bi.billId === bill.id);
+      const amount = r2(t.amount);
+      const total = r2(line ? line.lineTotal : bill.totalAmount);
+      const d = derived.get(bill.id);
+      return {
+        id: t.id, billId: bill.id, billNo: bill.billNo, date: t.date || bill.date,
+        partyId: t.partyId, party: party?.name || 'Customer', phone: party?.phone || '',
+        from: t.fromMethod, to: t.toMethod, note: t.note || '',
+        amount, profit: r2(total - amount), fee: r2(t.vendorFee), total,
+        voided: bill.status === 'voided',
+        paid: d ? r2(d.paid) : 0, due: d ? r2(d.due) : total,
+        status: d?.status || bill.status,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.billNo).localeCompare(String(a.billNo)));
+}
+
 /* ========================================================================
    Accounting suite
    ======================================================================== */
