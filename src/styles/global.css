@@ -1294,3 +1294,23 @@ tr.age-30 { background: #FEF2F260; }
   .svc-flow-mid:hover { transform: rotate(270deg); }
   .svc-amt input { font-size: 22px; }
 }
+
+/* Notes page — total bar that stays on screen while the entries scroll.
+   Standalone: nothing else uses these classes. */
+.notes-total {
+  position: sticky; bottom: 0; z-index: 40; margin-top: 14px;
+  display: flex; align-items: center; justify-content: flex-end; gap: 22px; flex-wrap: wrap;
+  background: var(--primary); color: #fff; border-radius: 10px;
+  padding: 11px 18px; box-shadow: 0 -4px 14px rgba(0,0,0,.18);
+}
+.notes-total > div { display: flex; flex-direction: column; align-items: flex-end; }
+.notes-total .lbl { font-size: 11.5px; color: #94A3B8; font-weight: 600; }
+.notes-total .val { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.notes-total .val.in  { color: #4ADE80; }
+.notes-total .val.out { color: #F87171; }
+.notes-total .grand .val { font-size: 20px; }
+@media (max-width: 900px) {
+  .notes-total { bottom: calc(var(--tabbar-h) + 8px + env(safe-area-inset-bottom, 0px)); gap: 14px; justify-content: space-between; padding: 10px 14px; }
+  .notes-total > div { align-items: flex-start; }
+}
+@media print { .notes-total { position: static; } }

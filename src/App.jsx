@@ -45,6 +45,7 @@ import Settings     from './pages/Settings';
 import More         from './pages/More';
 import Users        from './pages/Users';
 import SharedLedger from './pages/SharedLedger';
+import Notes        from './pages/Notes';
 
 /** Everything except the public shared-ledger view requires a login. */
 function Protected({ children }) {
@@ -93,6 +94,7 @@ function Router() {
         <Route path="supplier/:id"      element={<SupplierLedger />} />
         <Route path="assets"            element={<Assets />} />
         <Route path="investments"       element={<Investments />} />
+        <Route path="notes"             element={<Notes />} />
         <Route path="accounts"          element={<Accounts />} />
         <Route path="account/:method"   element={<AccountLedger />} />
         <Route path="ledger-book"       element={<LedgerBook />} />

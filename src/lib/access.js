@@ -42,6 +42,7 @@ export const PAGE_GROUPS = [
       { key: 'payroll',  label: 'Payroll',  to: '/payroll' },
       { key: 'assets',   label: 'Assets',   to: '/assets' },
       { key: 'investments', label: 'Investments', to: '/investments' },
+      { key: 'notes',    label: 'Notes',    to: '/notes' },
     ],
   },
   {
@@ -122,6 +123,7 @@ const ROUTE_RULES = [
   [/^\/payroll(\/|$)/,        'payroll'],
   [/^\/assets(\/|$)/,         'assets'],
   [/^\/investments(\/|$)/,    'investments'],
+  [/^\/notes(\/|$)/,          'notes'],
   [/^\/balance-service(\/|$)/, 'balance-service'],
   [/^\/money-transfer(\/|$)/, 'money-transfer'],
   [/^\/balance(\/|$)/,        'balance'],   // not /balance-sheet: that needs its own / or end
