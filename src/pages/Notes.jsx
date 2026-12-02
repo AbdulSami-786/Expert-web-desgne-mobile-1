@@ -1,76 +1,100 @@
-// Notes — a free-standing notebook with an amount on each line.
+// Notes — a shared notebook with an amount on each line.
 //
 // Each entry is a note plus a payment: "+" (in) or "−" (out). The footer shows the
 // running total and stays on screen while the entries scroll.
 //
-// This page is deliberately NOT connected to anything else in the app. It keeps its
-// own list in this device's browser storage under its own key — it never reads or
-// writes bills, accounts, cash in hand, the profit report, sales, backups or sync.
+// Entries are saved in the Google Sheet's own "Notes" tab, so every user sees the same list.
+// The page is still deliberately NOT connected to anything else: the amounts are never read by
+// bills, accounts, cash in hand, sales, the profit report, the activity log or any other page.
+// The only things that touch `data.notes` are this page and the Sheet.
 
-import { useEffect, useMemo, useState } from 'react';
-import { Plus, NotebookPen, Save, Trash2, Pencil } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Plus, NotebookPen, Save, Trash2, Pencil, UploadCloud } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import api from '../lib/api';
+import { useBackendFeature } from '../lib/useBackendFeature';
+import OutdatedBackend from '../components/OutdatedBackend';
 import {
   Card, Button, Modal, Confirm, Empty, PageHead, SearchBar, Field, Input, Textarea,
 } from '../components/ui';
 import { money, fmtDate, norm, todayISO, r2 } from '../lib/format';
 
-const STORE_KEY = 'ewd_notes_standalone';
+// Where the first version of this page kept its notes (this browser only). Anything still there is
+// offered for upload to the shared list, once.
+const OLD_LOCAL_KEY = 'ewd_notes_standalone';
 
-function loadNotes() {
+function oldLocalNotes() {
   try {
-    const v = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
-    return Array.isArray(v) ? v : [];
+    const v = JSON.parse(localStorage.getItem(OLD_LOCAL_KEY) || '[]');
+    return Array.isArray(v) ? v.filter((n) => n && String(n.text || '').trim() && Number(n.amount) > 0) : [];
   } catch { return []; }
 }
 
-const newId = () => `n_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-/** Signed amount of an entry: in = +, out = −. */
-const signed = (n) => (n.type === 'out' ? -1 : 1) * (Number(n.amount) || 0);
+const textOf = (n) => String(n.text ?? '');
 
 export default function Notes() {
-  const { toast } = useApp();
-  const [notes, setNotes] = useState(loadNotes);
+  const { data, mutate, toast } = useApp();
+  const support = useBackendFeature('saveNote');
+  const outdated = support.state === 'old';
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState(null);   // null | 'new' | entry
   const [deleting, setDeleting] = useState(null);
+  const [leftover, setLeftover] = useState(oldLocalNotes);
+  const [uploading, setUploading] = useState(false);
 
-  useEffect(() => {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(notes)); }
-    catch { toast('Could not save notes on this device (storage full or blocked)', 'error'); }
-  }, [notes]); // eslint-disable-line react-hooks/exhaustive-deps
+  const notes = data.notes || [];
 
   const rows = useMemo(() => {
     const term = norm(q);
     return notes
-      .filter((n) => !term || norm(n.text).includes(term) || String(n.amount).includes(term))
-      .sort((a, b) => String(b.date).localeCompare(String(a.date)) || (b.createdAt || 0) - (a.createdAt || 0));
+      .filter((n) => !term || norm(textOf(n)).includes(term) || String(n.amount).includes(term))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date))
+        || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   }, [notes, q]);
 
   const totalIn  = useMemo(() => r2(rows.reduce((s, n) => s + (n.type === 'out' ? 0 : Number(n.amount) || 0), 0)), [rows]);
   const totalOut = useMemo(() => r2(rows.reduce((s, n) => s + (n.type === 'out' ? Number(n.amount) || 0 : 0), 0)), [rows]);
   const net = r2(totalIn - totalOut);
 
-  const save = (entry) => {
-    setNotes((all) => (entry.id
-      ? all.map((n) => (n.id === entry.id ? { ...n, ...entry } : n))
-      : [...all, { ...entry, id: newId(), createdAt: Date.now() }]));
-    toast(entry.id ? 'Note updated' : 'Note added', 'success');
-    setEditing(null);
+  const save = async (entry) => {
+    try {
+      await mutate(() => api.saveNote(entry), entry.id ? 'Note updated' : 'Note added');
+      setEditing(null);
+    } catch { /* toast shown */ }
   };
 
-  const doDelete = () => {
-    setNotes((all) => all.filter((n) => n.id !== deleting.id));
-    setDeleting(null);
-    toast('Note deleted');
+  const doDelete = async () => {
+    const n = deleting;
+    try {
+      await mutate(() => api.deleteNote(n.id), 'Note deleted');
+    } catch { /* toast shown */ } finally { setDeleting(null); }
+  };
+
+  // One-time move of the notes the first version kept in this browser into the shared list.
+  const uploadLeftover = async () => {
+    if (uploading) return;
+    setUploading(true);
+    try {
+      for (const n of leftover) {
+        await api.saveNote({
+          text: String(n.text), amount: Number(n.amount), type: n.type === 'out' ? 'out' : 'in', date: n.date,
+        });
+      }
+      localStorage.removeItem(OLD_LOCAL_KEY);
+      const count = leftover.length;
+      setLeftover([]);
+      await mutate(async () => {}, `${count} note${count === 1 ? '' : 's'} uploaded`);
+    } catch (err) {
+      toast(err?.message || 'Upload failed', 'error');
+    } finally { setUploading(false); }
   };
 
   const actions = (n) => (
     <>
-      <button className="btn btn-sm" title="Edit this note" onClick={() => setEditing(n)}>
+      <button className="btn btn-sm" title="Edit this note" onClick={() => setEditing(n)} disabled={outdated}>
         <Pencil size={14} /> Edit
       </button>
-      <button className="btn btn-ghost btn-sm" title="Delete this note" onClick={() => setDeleting(n)}>
+      <button className="btn btn-ghost btn-sm" title="Delete this note" onClick={() => setDeleting(n)} disabled={outdated}>
         <Trash2 size={14} color="var(--danger)" />
       </button>
     </>
@@ -83,17 +107,32 @@ export default function Notes() {
 
   return (
     <>
-      <PageHead title="Notes" subtitle={`${notes.length} ${notes.length === 1 ? 'entry' : 'entries'} · private to this page, not linked to any report`}>
+      <PageHead title="Notes" subtitle={`${notes.length} ${notes.length === 1 ? 'entry' : 'entries'} · shared with all users · not linked to any report`}>
         <SearchBar value={q} onChange={setQ} placeholder="Search notes…" />
-        <Button variant="primary" icon={Plus} onClick={() => setEditing('new')}>Add Note</Button>
+        <Button variant="primary" icon={Plus} onClick={() => setEditing('new')} disabled={outdated}>Add Note</Button>
       </PageHead>
+
+      {outdated && <OutdatedBackend what="Notes" onRecheck={support.recheck} />}
+
+      {leftover.length > 0 && !outdated && (
+        <div className="row mb-2" style={{
+          gap: 10, flexWrap: 'wrap', padding: '10px 12px', background: 'var(--surface)',
+          border: '1px solid var(--border)', borderRadius: 'var(--r-sm)', fontSize: 13,
+        }}>
+          <span style={{ flex: 1, minWidth: 220 }}>
+            {leftover.length} note{leftover.length === 1 ? '' : 's'} saved only on this device from before.
+            Upload {leftover.length === 1 ? 'it' : 'them'} so everyone can see {leftover.length === 1 ? 'it' : 'them'}.
+          </span>
+          <Button icon={UploadCloud} onClick={uploadLeftover} loading={uploading}>Upload to shared Notes</Button>
+        </div>
+      )}
 
       <Card tight>
         {!rows.length ? (
           <Empty icon={NotebookPen} title={q ? 'No matching notes' : 'No notes yet'}
                  message={q ? `Nothing matches "${q}".`
-                   : 'Write a note and add a payment in (+) or out (−). The total is shown at the bottom. Nothing here affects any other page.'}
-                 action={!q ? <Button variant="primary" icon={Plus} onClick={() => setEditing('new')}>Add your first note</Button> : null} />
+                   : 'Write a note and add a payment in (+) or out (−). Everyone sees the same list and the total is shown at the bottom. Nothing here affects any other page.'}
+                 action={!q && !outdated ? <Button variant="primary" icon={Plus} onClick={() => setEditing('new')}>Add your first note</Button> : null} />
         ) : (
           <>
             <div className="table-wrap hide-mobile">
@@ -105,7 +144,7 @@ export default function Notes() {
                   {rows.map((n) => (
                     <tr key={n.id}>
                       <td className="nowrap">{fmtDate(n.date)}</td>
-                      <td style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{n.text || <span className="muted">—</span>}</td>
+                      <td style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{textOf(n) || <span className="muted">—</span>}</td>
                       <td className="r nowrap">{amountCell(n)}</td>
                       <td><div className="row-actions" style={{ opacity: 1 }}>{actions(n)}</div></td>
                     </tr>
@@ -118,11 +157,12 @@ export default function Notes() {
               {rows.map((n) => (
                 <div key={n.id} className="mcard">
                   <div className="top">
-                    <span className="name" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{n.text || 'Note'}</span>
+                    <span className="name" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{textOf(n) || 'Note'}</span>
                     <span className="amt">{amountCell(n)}</span>
                   </div>
                   <div className="meta">
                     <span>{fmtDate(n.date)}</span>
+                    {n.createdBy && <span>by {n.createdBy}</span>}
                     <span className="spacer" />
                     <div className="row-actions" style={{ opacity: 1 }}>{actions(n)}</div>
                   </div>
@@ -145,24 +185,31 @@ export default function Notes() {
                  entry={editing} onClose={() => setEditing(null)} onSave={save} />
 
       <Confirm open={Boolean(deleting)} title="Delete this note?" danger confirmLabel="Delete"
-               message={deleting ? `"${(deleting.text || 'Note').slice(0, 60)}" (${deleting.type === 'out' ? '−' : '+'} ${money(deleting.amount)}) will be removed from the total.` : ''}
+               message={deleting ? `"${(textOf(deleting) || 'Note').slice(0, 60)}" (${deleting.type === 'out' ? '−' : '+'} ${money(deleting.amount)}) will be removed for every user.` : ''}
                onConfirm={doDelete} onCancel={() => setDeleting(null)} />
     </>
   );
 }
 
 function NoteModal({ entry, onClose, onSave }) {
+  const [busy, setBusy] = useState(false);
   const open = Boolean(entry);
   const isEdit = open && entry !== 'new';
   const [f, setF] = useState(() => (isEdit
-    ? { text: entry.text || '', amount: String(entry.amount ?? ''), type: entry.type === 'out' ? 'out' : 'in', date: entry.date || todayISO() }
+    ? { text: String(entry.text ?? ''), amount: String(entry.amount ?? ''), type: entry.type === 'out' ? 'out' : 'in', date: entry.date || todayISO() }
     : { text: '', amount: '', type: 'in', date: todayISO() }));
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const valid = f.text.trim() && Number(f.amount) > 0;
 
-  const submit = () => {
-    if (!valid) return;
-    onSave({ ...(isEdit ? { id: entry.id } : {}), text: f.text.trim(), amount: r2(Number(f.amount)), type: f.type, date: f.date });
+  const submit = async () => {
+    if (!valid || busy) return;
+    setBusy(true);
+    try {
+      await onSave({
+        ...(isEdit ? { id: entry.id } : {}),
+        text: f.text.trim(), amount: r2(Number(f.amount)), type: f.type, date: f.date,
+      });
+    } finally { setBusy(false); }
   };
 
   return (
@@ -170,7 +217,7 @@ function NoteModal({ entry, onClose, onSave }) {
            footer={
              <>
                <Button onClick={onClose}>Cancel</Button>
-               <Button variant="primary" icon={Save} onClick={submit} disabled={!valid}>
+               <Button variant="primary" icon={Save} onClick={submit} loading={busy} disabled={!valid}>
                  {isEdit ? 'Save' : 'Add Note'}
                </Button>
              </>

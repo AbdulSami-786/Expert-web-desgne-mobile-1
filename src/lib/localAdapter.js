@@ -46,6 +46,8 @@ function emptyDb() {
     sims: [], simTx: [],
     // Sales from before the cut-off, kept for viewing and stock only (not bills): see calc.itemStock.
     oldSales: [],
+    // Notes page: free-standing notes with a payment in/out. Read by nothing but that page.
+    notes: [],
     activityLog: [], users: [], partyLedgerLinks: [],
     // The buying side: suppliers, their purchase bills (lines live in
     // `purchases`), payments made to them and goods sent back to them.
@@ -130,7 +132,7 @@ export const SYNCED_KEYS = [
   'partyItemPrices', 'payments', 'returns', 'cheques', 'partyAdvances',
   'employeeTx', 'expenses', 'stockLoss',
   'suppliers', 'purchaseBills', 'supplierPayments', 'supplierReturns', 'investments', 'transfers', 'oldSales',
-  'sims', 'simTx',
+  'sims', 'simTx', 'notes',
 ];
 
 /**
@@ -2722,6 +2724,38 @@ async function perform(action, payload = {}) {
       const a = d.assets[i];
       d.assets.splice(i, 1);
       logActivity(d, 'asset', a.id, 'delete', `Deleted asset "${a.name}" (${a.value})`, a, null);
+      save();
+      return { ok: true };
+    }
+
+    /* ---------------- Notes (standalone: no balance, account, report or activity log uses them) ---------------- */
+    case 'saveNote': {
+      const v = payload;
+      const text = String(v.text ?? '').trim();
+      if (!text) throw new Error('Write a note first');
+      if (!(Number(v.amount) > 0)) throw new Error('Enter an amount greater than zero');
+      const fields = {
+        text, amount: r2(v.amount), type: v.type === 'out' ? 'out' : 'in',
+        date: /^\d{4}-\d{2}-\d{2}$/.test(String(v.date || '')) ? v.date : todayISO(),
+      };
+      d.notes = d.notes || [];
+      if (v.id) {
+        const n = d.notes.find((x) => x.id === v.id);
+        if (!n) throw new Error('Note not found');
+        Object.assign(n, fields);
+        save();
+        return n;
+      }
+      const rec = { id: uid('note'), ...fields, createdAt: new Date().toISOString(), createdBy: sessionUser(d)?.username || '' };
+      d.notes.push(rec);
+      save();
+      return rec;
+    }
+
+    case 'deleteNote': {
+      const i = (d.notes || []).findIndex((x) => x.id === payload.id);
+      if (i < 0) throw new Error('Note not found');
+      d.notes.splice(i, 1);
       save();
       return { ok: true };
     }

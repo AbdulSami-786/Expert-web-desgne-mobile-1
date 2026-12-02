@@ -178,6 +178,7 @@ const OPTIMISTIC = new Set([
   'setOffParty',
   'saveEmployee', 'addEmployeeTx', 'saveExpense', 'saveStockLoss', 'saveAsset',
   'saveInvestment', 'deleteInvestment', 'saveTransfer', 'deleteTransfer',
+  'saveNote', 'deleteNote',
   'saveSettings',
 ]);
 
@@ -623,6 +624,10 @@ export const api = {
   deleteStockLoss: (id)         => call('deleteStockLoss', { id }),
   replaceStockLoss: (id, qty)   => call('replaceStockLoss', { id, qty }),
   saveAsset:      (a)           => call('saveAsset', a),
+
+  // Notes page — shared by every user, stored in the Sheet's "Notes" tab. Not used by any other page or report.
+  saveNote:         (n)         => call('saveNote', n),
+  deleteNote:       (id)        => call('deleteNote', { id }),
 
   // Investments — money put into the business (counts as money in, like an opening balance)
   saveInvestment:   (i)         => call('saveInvestment', i),

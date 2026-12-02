@@ -103,6 +103,10 @@ var SCHEMA = {
   // (Old Sold Items, Old Profit Report) and nowhere else. qty is in base units. Created on first use.
   OldSales: ['id', 'itemId', 'itemName', 'supplierId', 'supplierName', 'customerName', 'qty', 'unit',
              'costPrice', 'salePrice', 'buyDate', 'soldDate', 'note'],
+  // Notes page: a free-standing notebook, shared by every user. `type` is 'in' (+) or 'out' (-) and `amount`
+  // is always positive. NOTHING else reads this tab: no balance, account, report or profit figure uses it.
+  // Created on first use.
+  Notes: ['id', 'text', 'amount', 'type', 'date', 'createdAt', 'createdBy'],
   ActivityLog: ['id', 'entityType', 'entityId', 'action', 'description', 'oldValue',
                 'newValue', 'user', 'timestamp'],
   // fullName/status/allowedPages/createdAt appended (never inserted). role is
@@ -137,6 +141,7 @@ var TAB_TO_KEY = {
   Sims: 'sims',
   SimTransactions: 'simTx',
   OldSales: 'oldSales',
+  Notes: 'notes',
   ActivityLog: 'activityLog',
   PartyLedgerLinks: 'partyLedgerLinks',
   Suppliers: 'suppliers',
@@ -159,7 +164,7 @@ var NUMERIC = {
  * with a leading apostrophe, which keeps it as text and is not part of the
  * value read back.
  */
-var TEXT_DIGITS = { phone: 1, chequeNo: 1, invoiceNo: 1, number: 1 };
+var TEXT_DIGITS = { phone: 1, chequeNo: 1, invoiceNo: 1, number: 1, text: 1 };
 
 /** A value for a TEXT_DIGITS column, written so Sheets keeps it as text. */
 function asText(key, v) {
@@ -187,8 +192,8 @@ var BOOLEAN = { reversed: 1, restock: 1, active: 1, isAdvance: 1 };
  * missing, the link is still serving an old deployment (saving Code.gs is not enough: it needs
  * Deploy > Manage deployments > pencil > Version: New version > Deploy).
  */
-var BACKEND_VERSION = '1.15.0';
-var BACKEND_FEATURES = ['transfers', 'expenseCategories','deleteExpense', 'deleteSupplier', 'deleteChequePayment','adoptPurchases', 'addRefund', 'supplierOnBillLines', 'installPlan', 'idHints', 'deleteParty', 'deleteReturn', 'deleteBill', 'purgeEntries', 'unlinkPartySupplier', 'investments', 'deleteAsset', 'addOldSales', 'bulkCleanup', 'mistakenBill', 'mobileBalance', 'editStockLoss', 'transferService', 'lossSupplier'];
+var BACKEND_VERSION = '1.17.0';
+var BACKEND_FEATURES = ['transfers', 'expenseCategories','deleteExpense', 'deleteSupplier', 'deleteChequePayment','adoptPurchases', 'addRefund', 'supplierOnBillLines', 'installPlan', 'idHints', 'deleteParty', 'deleteReturn', 'deleteBill', 'purgeEntries', 'unlinkPartySupplier', 'investments', 'deleteAsset', 'addOldSales', 'bulkCleanup', 'mistakenBill', 'mobileBalance', 'editStockLoss', 'transferService', 'lossSupplier', 'notes'];
 
 function doGet(e) {
   return json({
@@ -220,7 +225,7 @@ var REPLAY_GUARDED = {
   saveSim: 1, addSimBalance: 1, saveBalanceService: 1, saveTransferService: 1, saveStockLossFrom: 1,
   saveCheque: 1, settleParty: 1,
   savePurchaseBill: 1, adoptPurchases: 1, addSupplierPayment: 1, addSupplierReturn: 1, saveSupplier: 1,
-  setOffParty: 1, addOldSales: 1, bulkCleanup: 1
+  setOffParty: 1, addOldSales: 1, bulkCleanup: 1, saveNote: 1
 };
 
 /** How long a completed request's result stays replayable, in seconds. */
@@ -414,6 +419,8 @@ function route(action, p, token) {
     case 'bulkCleanup':      return bulkCleanup(p);
     case 'saveInvestment':   return saveInvestment(p);
     case 'deleteInvestment': return deleteInvestment(p);
+    case 'saveNote':         return saveNote(p);
+    case 'deleteNote':       return deleteNote(p);
     case 'saveTransfer':     return saveTransfer(p);
     case 'saveTransferService': return saveTransfer(p);
     case 'deleteTransfer':   return deleteTransfer(p);
@@ -1519,7 +1526,7 @@ function syncPush(p) {
     'Payments', 'Returns', 'Cheques', 'PartyAdvances',
     'EmployeeTransactions', 'Expenses', 'StockLoss',
     'SupplierPayments', 'SupplierReturns', 'Investments', 'Transfers', 'Sims', 'SimTransactions',
-    'OldSales', 'ActivityLog'
+    'OldSales', 'Notes', 'ActivityLog'
   ];
 
   return withLock(function () {
@@ -4756,6 +4763,45 @@ function saveInvestment(p) {
     logActivity('investment', rec.id, 'create',
       'Investment ' + rec.amount + ' into ' + rec.method + (rec.investor ? ' by ' + rec.investor : ''));
     return rec;
+  });
+}
+
+/**
+ * Notes page: add a note (no id) or change one (id). Standalone on purpose: it writes only to the Notes
+ * tab and is not logged, so the amount never reaches any balance, account, report or the activity log.
+ * Any signed-in user may add, change or delete a note; they all see the same list.
+ */
+function saveNote(p) {
+  return withLock(function () {
+    var text = String(p.text === undefined || p.text === null ? '' : p.text).trim();
+    if (!text) fail('Write a note first');
+    var amount = Number(p.amount);
+    if (!(amount > 0)) fail('Enter an amount greater than zero');
+    var type = p.type === 'out' ? 'out' : 'in';
+    var date = /^\d{4}-\d{2}-\d{2}$/.test(String(p.date || '')) ? p.date : todayISO();
+
+    if (p.id) {
+      var row = findRow('Notes', p.id);
+      if (row < 0) fail('Note not found');
+      var patch = { text: text, amount: r2(amount), type: type, date: date };
+      updateRow('Notes', row, patch);
+      patch.id = p.id;
+      return patch;
+    }
+
+    var rec = {
+      id: uid('note'), text: text, amount: r2(amount), type: type, date: date,
+      createdAt: nowISO(), createdBy: ACTING_USER
+    };
+    appendRow('Notes', rec);
+    return rec;
+  });
+}
+
+function deleteNote(p) {
+  return withLock(function () {
+    if (!deleteRowById('Notes', p.id)) fail('Note not found');
+    return { ok: true };
   });
 }
 
