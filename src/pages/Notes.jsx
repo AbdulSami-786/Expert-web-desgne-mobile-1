@@ -67,8 +67,10 @@ export default function Notes() {
 
   const actions = (n) => (
     <>
-      <button className="btn btn-ghost btn-sm" title="Edit" onClick={() => setEditing(n)}><Pencil size={14} /></button>
-      <button className="btn btn-ghost btn-sm" title="Delete" onClick={() => setDeleting(n)}>
+      <button className="btn btn-sm" title="Edit this note" onClick={() => setEditing(n)}>
+        <Pencil size={14} /> Edit
+      </button>
+      <button className="btn btn-ghost btn-sm" title="Delete this note" onClick={() => setDeleting(n)}>
         <Trash2 size={14} color="var(--danger)" />
       </button>
     </>
@@ -97,7 +99,7 @@ export default function Notes() {
             <div className="table-wrap hide-mobile">
               <table className="tbl">
                 <thead>
-                  <tr><th>Date</th><th>Note</th><th className="r">Payment</th><th style={{ width: 90 }}></th></tr>
+                  <tr><th>Date</th><th>Note</th><th className="r">Payment</th><th style={{ width: 130 }}></th></tr>
                 </thead>
                 <tbody>
                   {rows.map((n) => (
@@ -105,7 +107,7 @@ export default function Notes() {
                       <td className="nowrap">{fmtDate(n.date)}</td>
                       <td style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{n.text || <span className="muted">—</span>}</td>
                       <td className="r nowrap">{amountCell(n)}</td>
-                      <td><div className="row-actions">{actions(n)}</div></td>
+                      <td><div className="row-actions" style={{ opacity: 1 }}>{actions(n)}</div></td>
                     </tr>
                   ))}
                 </tbody>
