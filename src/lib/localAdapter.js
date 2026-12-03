@@ -380,7 +380,7 @@ function nextBillNo(d) {
  * is not stock, `total` charged and `cost` as what it cost the shop, so the profit report sees the
  * difference. `paid` is recorded as a payment on the spot.
  */
-function createServiceBill(d, { party, itemId, itemName, total, cost, date, note, paid, method, payNote }) {
+function createServiceBill(d, { party, itemId, itemName, total, cost, date, note, paid, method, payNote, dueDate }) {
   if (!d.items.some((x) => x.id === itemId)) {
     // Not stock and never offered on New Bill: archived keeps it out of every list.
     d.items.push({
@@ -392,7 +392,7 @@ function createServiceBill(d, { party, itemId, itemName, total, cost, date, note
   const bill = {
     id: uid('bil'), billNo: nextBillNo(d), partyId: party.id, date,
     subtotal: total, roundOff: 0, totalAmount: total, status: 'due',
-    dueDate: addDays(date, d.settings.defaultCreditDays),
+    dueDate: dueDate || addDays(date, party.defaultDueDays || d.settings.defaultCreditDays),
     note, createdAt: new Date().toISOString(), delivery: 'delivered', installPlan: '',
   };
   d.bills.push(bill);
@@ -2831,7 +2831,7 @@ async function perform(action, payload = {}) {
         const bill = createServiceBill(d, {
           party, itemId: TRANSFER_ITEM_ID, itemName: 'Money Transfer', total, cost: amount, date: rec.date,
           note: `Money transfer — ${rec.fromMethod} to ${rec.toMethod}${rec.note ? ` — ${rec.note}` : ''}`,
-          paid, method: t.method, payNote: 'Money transfer',
+          paid, method: t.method, payNote: 'Money transfer', dueDate: t.dueDate,
         });
         rec.billId = bill.id;
       }
@@ -2982,7 +2982,7 @@ async function perform(action, payload = {}) {
       const bill = createServiceBill(d, {
         party, itemId: BALANCE_ITEM_ID, itemName: 'Mobile Balance', total, cost: amount, date,
         note: `Balance service — SIM ${simLabel}${v.note ? ` — ${v.note}` : ''}`,
-        paid, method: v.method, payNote: 'Balance service',
+        paid, method: v.method, payNote: 'Balance service', dueDate: v.dueDate,
       });
       d.simTx.push({
         id: uid('stx'), simId: sim.id, type: 'debit', amount, date, note: '', source: 'service',

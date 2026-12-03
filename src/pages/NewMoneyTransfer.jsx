@@ -12,12 +12,13 @@ import api from '../lib/api';
 import { Button, Field, Input, Textarea, Modal, TypeAhead } from '../components/ui';
 import {
   SvcHero, SvcStep, Tile, AmountInput, QuickChips, SumRow, CustomerCard,
+  CreditBox, CreditDueField, creditOf,
 } from '../components/ServiceUI';
 import PartyForm from '../components/forms/PartyForm';
 import OutdatedBackend from '../components/OutdatedBackend';
 import { useBackendFeature } from '../lib/useBackendFeature';
 import { accountBalances, transferServices, deriveBills, partyDue } from '../lib/calc';
-import { money, todayISO, r2 } from '../lib/format';
+import { money, todayISO, addDays, r2 } from '../lib/format';
 import { printSavedTransferBill } from '../lib/balancePrint';
 
 export default function NewMoneyTransfer() {
@@ -31,6 +32,7 @@ export default function NewMoneyTransfer() {
     partyId: '', from: choices[0] || 'Cash', to: choices.find((m) => m !== (choices[0] || 'Cash')) || '',
     amount: '', profit: '', fee: '', date: todayISO(), note: '',
     received: '', method: choices[0] || 'Cash',
+    dueDate: addDays(todayISO(), settings.defaultCreditDays),
   }));
   const [busy, setBusy] = useState(false);
   const [newParty, setNewParty] = useState(null);   // name typed for a customer that does not exist yet
@@ -50,6 +52,15 @@ export default function NewMoneyTransfer() {
   const total = r2(amount + profit);
   const received = r2(f.received);
   const party = activeParties.find((p) => p.id === f.partyId);
+
+  // The due date of any credit follows the date of the transfer and the customer's own terms, until it is edited.
+  const [dueTouched, setDueTouched] = useState(false);
+  useEffect(() => {
+    if (dueTouched) return;
+    setF((x) => ({ ...x, dueDate: addDays(x.date || todayISO(), party?.defaultDueDays || settings.defaultCreditDays) }));
+  }, [party, f.date, dueTouched, settings.defaultCreditDays]);
+  const { credit, warning } = useMemo(
+    () => creditOf({ party, total, received, data }), [party, total, received, data]);
   const owes = useMemo(
     () => (f.partyId ? partyDue(f.partyId, deriveBills(data.bills, data)) : 0), [f.partyId, data]);
   const available = balanceOf(f.from);
@@ -73,6 +84,7 @@ export default function NewMoneyTransfer() {
       const rec = await mutate(() => api.saveTransferService({
         fromMethod: f.from, toMethod: f.to, amount, profit, vendorFee: fee, date: f.date, note: f.note.trim(),
         partyId: f.partyId, paidAmount: received, method: received > 0 ? f.method : '',
+        dueDate: credit > 0.004 ? f.dueDate : '',
       }));
       toast(`${money(amount)} moved from ${f.from} to ${f.to}`, 'success');
       if (print && rec) {
@@ -170,7 +182,9 @@ export default function NewMoneyTransfer() {
                 <button type="button" className="svc-chip" onClick={() => put('received')('')}>Clear</button>
               )}
             </div>
-            <div className="svc-note">Leave empty to put it on the customer’s account.</div>
+            <div className="svc-note">Leave empty to put it on the customer’s account (credit).</div>
+            <CreditDueField credit={credit} dueDate={f.dueDate}
+                            onChange={(v) => { setDueTouched(true); put('dueDate')(v); }} />
           </SvcStep>
 
           <SvcStep n="5" title="Date & other details">
@@ -197,8 +211,8 @@ export default function NewMoneyTransfer() {
               <SumRow label="Charges we pay" value={money(fee)} />
               <SumRow label="Profit after charges" value={money(r2(profit - fee))} tone={profit - fee < 0 ? 'neg' : 'pos'} />
               <SumRow hr label="Received now" value={money(received)} />
-              <SumRow label="Left to collect" value={money(r2(Math.max(0, total - received)))}
-                      tone={total - received > 0.004 ? 'neg' : ''} />
+              <SumRow label="Left to collect" value={money(credit)} tone={credit > 0.004 ? 'neg' : ''} />
+              <CreditBox credit={credit} dueDate={f.dueDate} warning={warning} party={party} />
               <SumRow hr label={`${f.from} after`} value={money(fromAfter)} tone={fromAfter < 0 ? 'neg' : ''} />
               <SumRow label={`${f.to} after`} value={money(toAfter)} />
             </div>

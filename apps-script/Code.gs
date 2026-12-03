@@ -4874,7 +4874,7 @@ function saveTransfer(p) {
         party: party, itemId: 'itm_moneytransfer', itemName: 'Money Transfer', total: total, cost: amount,
         date: rec.date,
         note: 'Money transfer — ' + rec.fromMethod + ' to ' + rec.toMethod + (rec.note ? ' — ' + rec.note : ''),
-        paid: paid, method: p.method, payNote: 'Money transfer'
+        paid: paid, method: p.method, payNote: 'Money transfer', dueDate: p.dueDate
       });
       rec.billId = bill.id;
     }
@@ -4942,7 +4942,7 @@ function createServiceBill(o) {
     roundOff: 0,
     totalAmount: o.total,
     status: 'due',
-    dueDate: addDaysISO(o.date, readSettings().defaultCreditDays),
+    dueDate: o.dueDate || addDaysISO(o.date, Number(o.party.defaultDueDays) || readSettings().defaultCreditDays),
     note: o.note,
     createdAt: nowISO(),
     voidReason: '',
@@ -5108,7 +5108,7 @@ function saveBalanceService(p) {
     var bill = createServiceBill({
       party: party, itemId: BALANCE_ITEM_ID, itemName: 'Mobile Balance', total: total, cost: amount, date: date,
       note: 'Balance service — SIM ' + simLabel + (p.note ? ' — ' + p.note : ''),
-      paid: paid, method: p.method, payNote: 'Balance service'
+      paid: paid, method: p.method, payNote: 'Balance service', dueDate: p.dueDate
     });
     appendRow('SimTransactions', {
       id: uid('stx'), simId: sim.id, type: 'debit', amount: amount, date: date, note: '',

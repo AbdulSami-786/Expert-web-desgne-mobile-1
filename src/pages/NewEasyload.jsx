@@ -11,12 +11,13 @@ import api from '../lib/api';
 import { Button, Field, Input, Textarea, Modal, TypeAhead } from '../components/ui';
 import {
   SvcHero, SvcStep, Tile, AmountInput, QuickChips, SumRow, CustomerCard,
+  CreditBox, CreditDueField, creditOf,
 } from '../components/ServiceUI';
 import PartyForm from '../components/forms/PartyForm';
 import OutdatedBackend from '../components/OutdatedBackend';
 import { useBackendFeature } from '../lib/useBackendFeature';
 import { simSummaries, deriveBills, partyDue } from '../lib/calc';
-import { money, todayISO, r2 } from '../lib/format';
+import { money, todayISO, addDays, r2 } from '../lib/format';
 import { printBalanceBill } from '../lib/balancePrint';
 
 const simLabel = (s) => `${s.name}${s.number ? ` · ${s.number}` : ''}`;
@@ -33,6 +34,7 @@ export default function NewEasyload() {
   const [f, setF] = useState(() => ({
     partyId: '', amount: '', profit: '', simId: '', date: todayISO(), note: '',
     received: '', method: choices[0] || 'Cash',
+    dueDate: addDays(todayISO(), settings.defaultCreditDays),
   }));
   const [busy, setBusy] = useState(false);
   const [newParty, setNewParty] = useState(null);   // name typed for a customer that does not exist yet
@@ -51,6 +53,15 @@ export default function NewEasyload() {
   const chosen = sims.find((r) => r.sim.id === f.simId);
   const after = r2((chosen?.balance || 0) - amount);
   const party = activeParties.find((p) => p.id === f.partyId);
+
+  // The due date of any credit follows the date of the service and the customer's own terms, until it is edited.
+  const [dueTouched, setDueTouched] = useState(false);
+  useEffect(() => {
+    if (dueTouched) return;
+    setF((x) => ({ ...x, dueDate: addDays(x.date || todayISO(), party?.defaultDueDays || settings.defaultCreditDays) }));
+  }, [party, f.date, dueTouched, settings.defaultCreditDays]);
+  const { credit, warning } = useMemo(
+    () => creditOf({ party, total, received, data }), [party, total, received, data]);
   const owes = useMemo(
     () => (f.partyId ? partyDue(f.partyId, deriveBills(data.bills, data)) : 0), [f.partyId, data]);
 
@@ -71,6 +82,7 @@ export default function NewEasyload() {
       const bill = await mutate(() => api.saveBalanceService({
         partyId: f.partyId, simId: f.simId, amount, profit, date: f.date, note: f.note.trim(),
         paidAmount: received, method: received > 0 ? f.method : '',
+        dueDate: credit > 0.004 ? f.dueDate : '',
       }));
       toast(`Easyload saved${bill?.billNo ? ` — Bill ${bill.billNo}` : ''}`, 'success');
       if (print && bill) {
@@ -152,7 +164,9 @@ export default function NewEasyload() {
                   <button type="button" className="svc-chip" onClick={() => put('received')('')}>Clear</button>
                 )}
               </div>
-              <div className="svc-note">Leave empty to put it on the customer’s account.</div>
+              <div className="svc-note">Leave empty to put it on the customer’s account (credit).</div>
+              <CreditDueField credit={credit} dueDate={f.dueDate}
+                              onChange={(v) => { setDueTouched(true); put('dueDate')(v); }} />
             </SvcStep>
 
             <SvcStep n="5" title="Date & note">
@@ -174,8 +188,8 @@ export default function NewEasyload() {
                 <SumRow label="Balance sold" value={money(amount)} />
                 <SumRow label="Our profit" value={money(profit)} tone="pos" />
                 <SumRow label="Received now" value={money(received)} />
-                <SumRow hr label="Left to collect" value={money(r2(Math.max(0, total - received)))}
-                        tone={total - received > 0.004 ? 'neg' : ''} />
+                <SumRow hr label="Left to collect" value={money(credit)} tone={credit > 0.004 ? 'neg' : ''} />
+                <CreditBox credit={credit} dueDate={f.dueDate} warning={warning} party={party} />
                 {chosen && (
                   <>
                     <SumRow hr label={`${chosen.sim.name} balance now`} value={money(chosen.balance)} />
