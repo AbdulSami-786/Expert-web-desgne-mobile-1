@@ -9,7 +9,7 @@
 // The only things that touch `data.notes` are this page and the Sheet.
 
 import { useMemo, useState } from 'react';
-import { Plus, NotebookPen, Save, Trash2, Pencil, UploadCloud } from 'lucide-react';
+import { Plus, NotebookPen, Save, Trash2, Pencil, UploadCloud, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import api from '../lib/api';
 import { useBackendFeature } from '../lib/useBackendFeature';
@@ -18,6 +18,8 @@ import {
   Card, Button, Modal, Confirm, Empty, PageHead, SearchBar, Field, Input, Textarea,
 } from '../components/ui';
 import { money, fmtDate, norm, todayISO, r2 } from '../lib/format';
+import { printReport } from '../lib/exporters';
+import { usePrintShortcut } from '../lib/usePrintShortcut';
 
 // Where the first version of this page kept its notes (this browser only). Anything still there is
 // offered for upload to the shared list, once.
@@ -33,7 +35,8 @@ function oldLocalNotes() {
 const textOf = (n) => String(n.text ?? '');
 
 export default function Notes() {
-  const { data, mutate, toast } = useApp();
+  usePrintShortcut(() => onPDF());
+  const { data, settings, mutate, toast } = useApp();
   const support = useBackendFeature('saveNote');
   const outdated = support.state === 'old';
   const [q, setQ] = useState('');
@@ -44,13 +47,13 @@ export default function Notes() {
 
   const notes = data.notes || [];
 
+  const sorted = useMemo(() => [...notes].sort((a, b) => String(b.date).localeCompare(String(a.date))
+    || String(b.createdAt || '').localeCompare(String(a.createdAt || ''))), [notes]);
+
   const rows = useMemo(() => {
     const term = norm(q);
-    return notes
-      .filter((n) => !term || norm(textOf(n)).includes(term) || String(n.amount).includes(term))
-      .sort((a, b) => String(b.date).localeCompare(String(a.date))
-        || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  }, [notes, q]);
+    return sorted.filter((n) => !term || norm(textOf(n)).includes(term) || String(n.amount).includes(term));
+  }, [sorted, q]);
 
   const totalIn  = useMemo(() => r2(rows.reduce((s, n) => s + (n.type === 'out' ? 0 : Number(n.amount) || 0), 0)), [rows]);
   const totalOut = useMemo(() => r2(rows.reduce((s, n) => s + (n.type === 'out' ? Number(n.amount) || 0 : 0), 0)), [rows]);
@@ -89,6 +92,25 @@ export default function Notes() {
     } finally { setUploading(false); }
   };
 
+  // The PDF is the full list (every entry, whatever is typed in the search box) with its totals.
+  const onPDF = () => {
+    if (!sorted.length) { toast('There are no notes to download yet', 'info'); return; }
+    const inTotal = r2(sorted.reduce((s, n) => s + (n.type === 'out' ? 0 : Number(n.amount) || 0), 0));
+    const outTotal = r2(sorted.reduce((s, n) => s + (n.type === 'out' ? Number(n.amount) || 0 : 0), 0));
+    const total = r2(inTotal - outTotal);
+    printReport({
+      title: 'Notes', subtitle: `${sorted.length} ${sorted.length === 1 ? 'entry' : 'entries'}`, shopName: settings.shopName,
+      headers: ['Date', 'Note', { label: 'Payment In (+)', align: 'r' }, { label: 'Payment Out (−)', align: 'r' }],
+      rows: sorted.map((n) => [
+        fmtDate(n.date), textOf(n),
+        n.type === 'out' ? '' : money(n.amount),
+        n.type === 'out' ? money(n.amount) : '',
+      ]),
+      totals: ['', 'Total', money(inTotal), money(outTotal)],
+      meta: [`Net total: ${total < 0 ? '−' : ''}${money(Math.abs(total))}`],
+    });
+  };
+
   const actions = (n) => (
     <>
       <button className="btn btn-sm" title="Edit this note" onClick={() => setEditing(n)} disabled={outdated}>
@@ -109,6 +131,7 @@ export default function Notes() {
     <>
       <PageHead title="Notes" subtitle={`${notes.length} ${notes.length === 1 ? 'entry' : 'entries'} · shared with all users · not linked to any report`}>
         <SearchBar value={q} onChange={setQ} placeholder="Search notes…" />
+        <Button icon={Printer} onClick={onPDF} disabled={!sorted.length}>PDF</Button>
         <Button variant="primary" icon={Plus} onClick={() => setEditing('new')} disabled={outdated}>Add Note</Button>
       </PageHead>
 
