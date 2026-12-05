@@ -560,6 +560,53 @@ export function printClosingSlip({ title, subtitle, settings, lines = [], grand 
   printHTML(title, slip, { css, width: 380 });
 }
 
+/**
+ * A voucher / slip on the shop's thermal (portable printer) paper, in the same format as a bill: same paper
+ * width setting, logo + shop header, dashed rules. Used for expenses and salary slips.
+ *
+ * fields:  [[label, value]]            label on the left, value (wraps if long) on the right
+ * entries: [{ label, value, sub? }]    amount lines; `sub` ones are smaller and indented
+ * grand:   { label, value }            the bold total
+ * signatures: ['Received by', ...]     blank signature lines at the bottom
+ */
+export function printVoucher({
+  title, heading = title, settings = {}, fields = [], entries = [], grand = null, signatures = [], footer = '',
+}) {
+  const widthMm = receiptWidthMm(settings);
+  const css = receiptCss(widthMm);
+  const e = escapeHTML;
+  const body = `
+    <div class="center">
+      <img class="logo" src="${logoPrintUrl()}" alt="" />
+      <div class="shop">${e(settings.shopName || 'Expert Webs Designs')}</div>
+      ${settings.address ? `<div class="sub">${e(settings.address)}</div>` : ''}
+      ${settings.phone ? `<div class="sub">${e(settings.phone)}</div>` : ''}
+    </div>
+
+    <hr/>
+    <div class="center"><span class="status">${e(String(heading).toUpperCase())}</span></div>
+    ${fields.map(([k, v]) => `<div class="kv"><span class="k">${e(k)}</span><span class="v">${e(v)}</span></div>`).join('')}
+    ${entries.length ? '<hr/>' : ''}
+    ${entries.map((l) => (l.sub
+      ? `<div class="tot sub"><span>&nbsp;&nbsp;${e(l.label)}</span><span>${e(l.value)}</span></div>`
+      : `<div class="tot"><span>${e(l.label)}</span><span>${e(l.value)}</span></div>`)).join('')}
+    ${grand ? `<hr/><div class="tot grand"><span>${e(grand.label)}</span><span>${e(grand.value)}</span></div>` : ''}
+    ${signatures.length ? `<br/>${signatures.map((s) => `
+      <div style="margin-top:9mm;border-top:1px solid #000;padding-top:1px" class="sub">${e(s)}</div>`).join('')}` : ''}
+
+    <hr/>
+    <div class="center foot">
+      ${footer ? `${e(footer)}<br/>` : ''}
+      ${e(settings.shopName || '')}${settings.phone ? ` · ${e(settings.phone)}` : ''}
+    </div>`;
+  const slip = `<section class="slip">${body}</section>`;
+  if (slipsOneByOne(settings)) {
+    printSequence(title, [slip], { css, widthMm, gapMs: slipGapMs(settings), labels: [title] });
+    return;
+  }
+  printHTML(title, slip, { css, width: 380 });
+}
+
 /** Print every slip as a separate job, one after another (Settings -> Receipt printer). On unless turned off. */
 export function slipsOneByOne(settings = {}) {
   return !(settings.printSlipsOneByOne === false || settings.printSlipsOneByOne === 'false');

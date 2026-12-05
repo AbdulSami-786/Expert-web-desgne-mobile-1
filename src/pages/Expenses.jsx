@@ -13,6 +13,7 @@ import { rangeFor, inRange, supplierNetBalance, deriveBills } from '../lib/calc'
 import { money, fmtDate, norm, todayISO, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
+import { printExpenseSlip, printExpenseList } from '../lib/slipPrint';
 import { EXPENSE_CATEGORIES } from '../lib/config';
 
 export default function Expenses() {
@@ -78,6 +79,14 @@ export default function Expenses() {
     } catch { /* toast shown */ }
   };
 
+  // Print one expense on the shop's portable printer paper.
+  const printBtn = (e) => (
+    <button className="btn btn-ghost btn-sm" title="Print this expense"
+            onClick={() => printExpenseSlip(settings, e)}>
+      <Printer size={14} />
+    </button>
+  );
+
   const delBtn = (e) => (isAdmin ? (
     <button className="btn btn-ghost btn-sm" title="Delete permanently"
             style={{ color: 'var(--danger)' }}
@@ -94,6 +103,10 @@ export default function Expenses() {
     toast('Expenses exported');
   };
 
+  const onPrintSlip = () => printExpenseList(settings, rows, {
+    subtitle: range.from && range.to ? `${fmtDate(range.from)} - ${fmtDate(range.to)}` : 'All time',
+  });
+
   const onPDF = () => printReport({
     title: 'Expenses', subtitle: `${rows.length} entries`, shopName: settings.shopName,
     headers: ['Date', 'Category', 'Paid from', 'Note', { label: 'Amount', align: 'r' }],
@@ -106,7 +119,9 @@ export default function Expenses() {
       <PageHead title="Expenses" subtitle={`${rows.length} entries · ${money(total)} in the selected period`}>
         <SearchBar value={q} onChange={setQ} placeholder="Search category or note…" />
         <Button icon={Download} onClick={onExcel}>Excel</Button>
-        <Button icon={Printer} onClick={onPDF} disabled={!rows.length}>PDF</Button>
+        <Button icon={Printer} onClick={onPrintSlip} disabled={!rows.length}
+                title="Print all these expenses on the receipt printer">Print</Button>
+        <Button icon={Download} onClick={onPDF} disabled={!rows.length}>PDF</Button>
         <Button icon={Tag} onClick={() => setManagingCats(true)}>Add Category</Button>
         <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add Expense</Button>
       </PageHead>
@@ -126,7 +141,7 @@ export default function Expenses() {
               <div className="table-wrap hide-mobile">
                 <table className="tbl">
                   <thead>
-                    <tr><th>Date</th><th>Category</th><th>Paid from</th><th>Note</th><th className="r">Amount</th>{isAdmin && <th style={{ width: 44 }}></th>}</tr>
+                    <tr><th>Date</th><th>Category</th><th>Paid from</th><th>Note</th><th className="r">Amount</th><th style={{ width: isAdmin ? 84 : 44 }}></th></tr>
                   </thead>
                   <tbody>
                     {rows.map((e) => (
@@ -141,7 +156,7 @@ export default function Expenses() {
                         <td>{e.method || <span className="muted">—</span>}</td>
                         <td className="small muted">{e.note || '—'}</td>
                         <td className="r strong"><Money value={e.amount} /></td>
-                        {isAdmin && <td>{delBtn(e)}</td>}
+                        <td><div className="row-actions" style={{ opacity: 1 }}>{printBtn(e)}{delBtn(e)}</div></td>
                       </tr>
                     ))}
                   </tbody>
@@ -149,7 +164,7 @@ export default function Expenses() {
                     <tr>
                       <td colSpan={4}>{rows.length} entries</td>
                       <td className="r">{money(total)}</td>
-                      {isAdmin && <td />}
+                      <td />
                     </tr>
                   </tfoot>
                 </table>
@@ -168,6 +183,7 @@ export default function Expenses() {
                       {e.note && <span>{e.note}</span>}
                       {e.linkedStockLossId && <Pill status="pending" label="Stock loss" />}
                       <span className="spacer" />
+                      {printBtn(e)}
                       {delBtn(e)}
                     </div>
                   </div>

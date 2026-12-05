@@ -13,6 +13,7 @@ import { employeeMonthBalance } from '../lib/calc';
 import { money, fmtDate, todayISO, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { employeePeriods, employeeRange } from '../lib/employeeFilter';
+import { printSalarySlip, printEmployeePayment } from '../lib/slipPrint';
 
 const TYPES = [
   { value: 'salary',  label: 'Salary payment' },
@@ -68,6 +69,14 @@ export default function EmployeeLedger() {
            `Advances ${money(lifetime.advance)}`, `Bonuses ${money(lifetime.bonus)}`],
   });
 
+  // Print one payment (salary, advance or bonus) on the receipt printer.
+  const entryBtn = (t) => (
+    <button className="btn btn-ghost btn-sm" title="Print this payment"
+            onClick={() => printEmployeePayment(settings, emp, t)}>
+      <Printer size={14} />
+    </button>
+  );
+
   const onExcel = () => {
     exportExcel(`Employee_${emp.name}`,
       ['Date', 'Type', 'Amount', 'Method', 'Note'],
@@ -84,6 +93,8 @@ export default function EmployeeLedger() {
                 subtitle={[emp.role, emp.phone, `Joined ${fmtDate(emp.joinDate)}`].filter(Boolean).join(' · ')}>
         <Button icon={ArrowLeft} onClick={() => nav('/employees')}>Back</Button>
         <Button icon={Download} onClick={onExcel}>Excel</Button>
+        <Button icon={Printer} onClick={() => printSalarySlip(data, settings, emp)}
+                title="This month's salary slip, on the receipt printer">Salary Slip</Button>
         <Button icon={Printer} onClick={onPrint} disabled={!tx.length}>Print</Button>
         <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add Entry</Button>
       </PageHead>
@@ -114,7 +125,7 @@ export default function EmployeeLedger() {
             <div className="table-wrap hide-mobile">
               <table className="tbl">
                 <thead>
-                  <tr><th>Date</th><th>Type</th><th>Method</th><th>Note</th><th className="r">Amount</th></tr>
+                  <tr><th>Date</th><th>Type</th><th>Method</th><th>Note</th><th className="r">Amount</th><th style={{ width: 44 }}></th></tr>
                 </thead>
                 <tbody>
                   {tx.map((t) => (
@@ -127,6 +138,7 @@ export default function EmployeeLedger() {
                       <td>{t.method || 'Cash'}</td>
                       <td className="small muted">{t.note || '—'}</td>
                       <td className="r strong"><Money value={t.amount} /></td>
+                      <td>{entryBtn(t)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -134,6 +146,7 @@ export default function EmployeeLedger() {
                   <tr>
                     <td colSpan={4}>Total paid ({periodTitle})</td>
                     <td className="r">{money(lifetime.total)}</td>
+                    <td></td>
                   </tr>
                 </tfoot>
               </table>
@@ -152,6 +165,8 @@ export default function EmployeeLedger() {
                     <span>{fmtDate(t.date)}</span>
                     <span>{t.method || 'Cash'}</span>
                     {t.note && <span>{t.note}</span>}
+                    <span className="spacer" />
+                    {entryBtn(t)}
                   </div>
                 </div>
               ))}

@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Save, Printer, ArrowRightLeft, ArrowRight } from 'lucide-react';
+import { Printer, ArrowRightLeft, ArrowRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import api from '../lib/api';
 import { Button, Field, Input, Textarea, Modal, TypeAhead } from '../components/ui';
@@ -92,7 +92,7 @@ export default function NewMoneyTransfer() {
         // receipt the list prints.
         for (let i = 0; i < 20; i += 1) {
           if (latest.current.bills.some((b) => b.id === rec.billId)) break;
-          await new Promise((r) => setTimeout(r, 50));
+          await new Promise((r) => setTimeout(r, 20));
         }
         const row = transferServices(latest.current).find((r) => r.id === rec.id);
         if (!row || !printSavedTransferBill(latest.current, settings, row)) toast('Saved — print it from the list', 'info');
@@ -218,12 +218,8 @@ export default function NewMoneyTransfer() {
             </div>
             <div className="svc-sum-foot">
               {problem && amount > 0 && <div className="svc-problem">{problem}</div>}
-              <Button variant="primary" className="btn-lg btn-block" icon={Save} onClick={() => submit(false)}
+              <Button variant="primary" className="btn-lg btn-block" icon={Printer} onClick={() => submit(true)}
                       loading={busy} disabled={!valid || outdated}>
-                Transfer
-              </Button>
-              <Button className="btn-block" icon={Printer} onClick={() => submit(true)} loading={busy}
-                      disabled={!valid || outdated}>
                 Save &amp; Print
               </Button>
               <Button variant="ghost" className="btn-block" onClick={() => nav('/money-transfer')}>Cancel</Button>

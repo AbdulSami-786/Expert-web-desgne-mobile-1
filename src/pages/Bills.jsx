@@ -11,6 +11,7 @@ import { deriveBills, rangeFor, inRange, billDelivery } from '../lib/calc';
 import { money, fmtDate, norm, AGING_META, r2 } from '../lib/format';
 import { exportExcel, printReport, raw, escapeHTML } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
+import { printBillById } from '../lib/slipPrint';
 
 export default function Bills() {
   usePrintShortcut(() => onPDF());
@@ -67,6 +68,15 @@ export default function Bills() {
       due: r2(live.reduce((s, b) => s + b.due, 0)),
     };
   }, [rows]);
+
+  // Print one bill on the receipt (portable printer) paper, without opening it.
+  const printBtn = (b) => (
+    <button className="btn btn-ghost btn-sm" disabled={b.status === 'voided'}
+            title={b.status === 'voided' ? 'A voided bill cannot be printed' : 'Print this bill'}
+            onClick={(e) => { e.stopPropagation(); if (!printBillById(data, settings, b.id)) toast('Bill not found', 'error'); }}>
+      <Printer size={14} />
+    </button>
+  );
 
   const onExcel = () => {
     exportExcel('Bills',
@@ -127,6 +137,7 @@ export default function Bills() {
                   <tr>
                     <th>Bill</th><th>Date</th><th>Party</th><th>Status</th><th>Due date</th>
                     <th className="r">Total</th><th className="r">Paid</th><th className="r">Due</th>
+                    <th style={{ width: 44 }}></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -158,6 +169,7 @@ export default function Bills() {
                       <td className="r strong">
                         {b.due > 0 ? <span className="money neg">{money(b.due)}</span> : <span className="muted">—</span>}
                       </td>
+                      <td><div className="row-actions" style={{ opacity: 1 }}>{printBtn(b)}</div></td>
                     </tr>
                   ))}
                 </tbody>
@@ -167,6 +179,7 @@ export default function Bills() {
                     <td className="r">{money(totals.billed)}</td>
                     <td className="r">{money(totals.paid)}</td>
                     <td className="r" style={{ color: 'var(--danger)' }}>{money(totals.due)}</td>
+                    <td></td>
                   </tr>
                 </tfoot>
               </table>
@@ -189,6 +202,8 @@ export default function Bills() {
                     {b.due > 0 && (
                       <span style={{ color: 'var(--danger)', fontWeight: 700 }}>{money(b.due)} due</span>
                     )}
+                    <span className="spacer" />
+                    {printBtn(b)}
                   </div>
                 </div>
               ))}

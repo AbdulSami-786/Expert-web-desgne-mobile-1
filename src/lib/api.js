@@ -178,6 +178,9 @@ const OPTIMISTIC = new Set([
   'setOffParty',
   'saveEmployee', 'addEmployeeTx', 'saveExpense', 'saveStockLoss', 'saveAsset',
   'saveInvestment', 'deleteInvestment', 'saveTransfer', 'deleteTransfer',
+  // Customer services: an old Sheet script does not know these names, so it refuses them (reported at
+  // once as a failed save) instead of quietly dropping the customer, profit or charges.
+  'saveTransferService', 'saveBalanceService',
   'saveNote', 'deleteNote',
   'saveSettings',
 ]);
@@ -636,18 +639,18 @@ export const api = {
   saveTransfer:     (t)         => call('saveTransfer', t),
   // A transfer with a customer, the profit charged to them and/or charges paid to the vendor:
   // { fromMethod, toMethod, amount, date, note, partyId, profit, vendorFee, paidAmount, method }.
-  // Its own action (not optimistic) so an out-of-date Sheet script refuses it instead of quietly
-  // saving a plain transfer without the customer's bill and the charges.
+  // Its own action name so an out-of-date Sheet script refuses it instead of quietly saving a plain
+  // transfer without the customer's bill and the charges.
   saveTransferService: (t)    => call('saveTransferService', t),
   deleteTransfer:   (id)        => call('deleteTransfer', { id }),
-  // Mobile balance. Not in OPTIMISTIC on purpose: an older Sheet script would accept the instant
-  // save, then drop it, so these go straight to the Sheet and an outdated script says so at once.
+  // Mobile balance. SIMs and top-ups go straight to the Sheet, so an outdated script says so at once.
   // { id?, name, number, openingBalance (new SIM only), status }
   saveSim:          (s)         => call('saveSim', s),
   // { simId, amount, date, note, cutFromAccount, method } — method only matters when cutFromAccount
   addSimBalance:    (b)         => call('addSimBalance', b),
   deleteSimTx:      (id)        => call('deleteSimTx', { id }),
   // { partyId, simId, amount, profit, date, note, paidAmount, method } — makes a bill and debits the SIM
+  // (saved instantly on screen, sent to the Sheet in the background)
   saveBalanceService: (s)       => call('saveBalanceService', s),
   // Permanent; a stock-loss expense also removes its loss entry. Super admin only.
   deleteExpense:  (id)          => call('deleteExpense', { id }),

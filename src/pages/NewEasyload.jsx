@@ -5,7 +5,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Save, Printer, Send } from 'lucide-react';
+import { Printer, Send } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import api from '../lib/api';
 import { Button, Field, Input, Textarea, Modal, TypeAhead } from '../components/ui';
@@ -199,12 +199,8 @@ export default function NewEasyload() {
               </div>
               <div className="svc-sum-foot">
                 {problem && <div className="svc-problem">{problem}</div>}
-                <Button variant="primary" className="btn-lg btn-block" icon={Save} onClick={() => submit(false)}
+                <Button variant="primary" className="btn-lg btn-block" icon={Printer} onClick={() => submit(true)}
                         loading={busy} disabled={!valid || outdated}>
-                  Save Easyload
-                </Button>
-                <Button className="btn-block" icon={Printer} onClick={() => submit(true)} loading={busy}
-                        disabled={!valid || outdated}>
                   Save &amp; Print
                 </Button>
                 <Button variant="ghost" className="btn-block" onClick={() => nav('/balance-service')}>Cancel</Button>

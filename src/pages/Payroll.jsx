@@ -17,6 +17,7 @@ import { employeeMonthBalance } from '../lib/calc';
 import { money, fmtDate, todayISO, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
+import { printSalarySlip, printExpenseSlip } from '../lib/slipPrint';
 import { EXPENSE_CATEGORIES } from '../lib/config';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
@@ -131,6 +132,14 @@ export default function Payroll() {
     });
   }
 
+  // Salary slip of one employee for the month on screen, on the receipt (portable printer) paper.
+  const slipBtn = (e) => (
+    <button className="btn btn-ghost btn-sm" title={`Print ${e.name}'s salary slip`}
+            onClick={(ev) => { ev.stopPropagation(); printSalarySlip(data, settings, e, month); }}>
+      <Printer size={14} />
+    </button>
+  );
+
   const addBtn = (cat, label) => (
     <Button size="sm" icon={Plus} onClick={() => setAdding(cat)}>{label}</Button>
   );
@@ -139,7 +148,7 @@ export default function Payroll() {
     <div className="table-wrap">
       <table className="tbl">
         <thead>
-          <tr><th>Date</th><th>Category</th><th>Note</th><th>Paid from</th><th className="r">Amount</th></tr>
+          <tr><th>Date</th><th>Category</th><th>Note</th><th>Paid from</th><th className="r">Amount</th><th style={{ width: 44 }}></th></tr>
         </thead>
         <tbody>
           {list.map((e) => (
@@ -149,6 +158,12 @@ export default function Payroll() {
               <td className="small muted">{e.note || '—'}</td>
               <td>{e.method || '—'}</td>
               <td className="r strong"><Money value={e.amount} /></td>
+              <td>
+                <button className="btn btn-ghost btn-sm" title="Print this expense"
+                        onClick={() => printExpenseSlip(settings, e)}>
+                  <Printer size={14} />
+                </button>
+              </td>
             </tr>
           ))}
         </tbody>
@@ -196,7 +211,7 @@ export default function Payroll() {
                   <tr>
                     <th>Employee</th><th className="r">Monthly salary</th><th className="r">Salary paid</th>
                     <th className="r">Advance</th><th className="r">Bonus</th><th className="r">Total paid</th>
-                    <th className="r">Remaining</th><th style={{ width: 30 }}></th>
+                    <th className="r">Remaining</th><th style={{ width: 44 }}></th><th style={{ width: 30 }}></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -216,6 +231,7 @@ export default function Payroll() {
                           ? <span className="money neg">{money(e.remaining)}</span>
                           : <Pill status="paid" label="Paid" />}
                       </td>
+                      <td>{slipBtn(e)}</td>
                       <td><Go size={15} className="muted" /></td>
                     </tr>
                   ))}
@@ -229,6 +245,7 @@ export default function Payroll() {
                     <td className="r">{money(pay.bonus)}</td>
                     <td className="r">{money(pay.paid)}</td>
                     <td className="r">{money(pay.remaining)}</td>
+                    <td></td>
                     <td></td>
                   </tr>
                 </tfoot>
@@ -250,6 +267,7 @@ export default function Payroll() {
                     {e.remaining > 0
                       ? <span style={{ color: 'var(--danger)' }}>{money(e.remaining)} to pay</span>
                       : <Pill status="paid" label="Paid" />}
+                    {slipBtn(e)}
                   </div>
                 </div>
               ))}
