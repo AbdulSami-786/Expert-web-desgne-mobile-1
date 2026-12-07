@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { RotateCcw, Plus, Download, Search, Trash2 } from 'lucide-react';
+import { RotateCcw, Plus, Download, Search, Trash2, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
   Card, Button, Empty, PageHead, SearchBar, Money, Pill, Modal, Field, Select, Stat,
@@ -12,6 +12,7 @@ import DeleteReturnConfirm from '../components/forms/DeleteReturnConfirm';
 import { deriveBills } from '../lib/calc';
 import { money, fmtDate, norm, r2 } from '../lib/format';
 import { exportExcel } from '../lib/exporters';
+import { printReturnSlip } from '../lib/slipPrint';
 
 export default function Returns() {
   const { data, settings, toast } = useApp();
@@ -95,7 +96,11 @@ export default function Returns() {
                       <td>{r.restock ? <Pill status="paid" label="Yes" /> : <Pill status="voided" label="No" />}</td>
                       <td className="small muted">{r.note || '—'}</td>
                       <td className="r strong"><Money value={r.valueAdjusted} /></td>
-                      <td onClick={(e) => e.stopPropagation()} style={{ width: 36 }}>
+                      <td onClick={(e) => e.stopPropagation()} style={{ width: 76, whiteSpace: 'nowrap' }}>
+                        <button className="btn btn-ghost btn-icon" title="Print this return"
+                                aria-label="Print this return" onClick={() => printReturnSlip(data, settings, r)}>
+                          <Printer size={14} />
+                        </button>
                         <button className="btn btn-ghost btn-icon" title="Delete this return"
                                 aria-label="Delete this return" onClick={() => setDelId(r.id)}>
                           <Trash2 size={14} color="var(--danger)" />
@@ -127,6 +132,10 @@ export default function Returns() {
                     <span>{r.qty} {r.unit}</span>
                     <span>{fmtDate(r.date)}</span>
                     <span className="spacer" />
+                    <button className="btn btn-ghost btn-sm" aria-label="Print this return"
+                            onClick={(e) => { e.stopPropagation(); printReturnSlip(data, settings, r); }}>
+                      <Printer size={14} />
+                    </button>
                     <button className="btn btn-ghost btn-sm" aria-label="Delete this return"
                             onClick={(e) => { e.stopPropagation(); setDelId(r.id); }}>
                       <Trash2 size={14} color="var(--danger)" />

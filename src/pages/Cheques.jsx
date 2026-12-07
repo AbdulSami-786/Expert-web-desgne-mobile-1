@@ -7,7 +7,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  CreditCard, Download, CheckCircle2, XCircle, Clock, AlertTriangle, Trash2,
+  CreditCard, Download, CheckCircle2, XCircle, Clock, AlertTriangle, Trash2, Printer,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import api from '../lib/api';
@@ -18,6 +18,7 @@ import {
 import { money, fmtDate, norm, r2, daysBetween } from '../lib/format';
 import { exportExcel, printReport, raw, escapeHTML } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
+import { printChequeSlip } from '../lib/slipPrint';
 
 export default function Cheques() {
   usePrintShortcut(() => onPDF());
@@ -203,6 +204,10 @@ export default function Cheques() {
                       <td className="r strong"><Money value={c.amount} /></td>
                       <td>
                         <div className="row-actions">
+                          <button className="btn btn-ghost btn-sm" title="Print this cheque"
+                                  aria-label="Print this cheque" onClick={() => printChequeSlip(settings, c)}>
+                            <Printer size={14} />
+                          </button>
                           {c.status !== 'cleared' && (
                             <button className="btn btn-success btn-sm"
                                     onClick={() => setConfirmAction({ cheque: c, newStatus: 'cleared' })}>
@@ -249,6 +254,8 @@ export default function Cheques() {
                     <span>Clears {fmtDate(c.dateDue)}</span>
                   </div>
                   <div className="row" style={{ gap: 7 }}>
+                    <Button size="sm" icon={Printer} title="Print this cheque"
+                            onClick={() => printChequeSlip(settings, c)} />
                     {c.status !== 'cleared' && (
                       <Button size="sm" variant="success" style={{ flex: 1 }}
                               onClick={() => setConfirmAction({ cheque: c, newStatus: 'cleared' })}>

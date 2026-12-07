@@ -11,6 +11,7 @@ import { ledgerBook, rangeFor, installmentOverview } from '../lib/calc';
 import { money, fmtDate, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
+import { printLedgerEntrySlip } from '../lib/slipPrint';
 
 // mode 'installment' shows only bills sold on an instalment plan (the Installment Entry page);
 // the normal Ledger Book leaves those out.
@@ -59,6 +60,14 @@ export default function LedgerBook({ mode = 'regular' }) {
        `Debit ${money(totals.debit)} · Credit ${money(totals.credit)} · Closing ${money(totals.closing)}`]);
     toast('Ledger book exported');
   };
+
+  // Print one entry on the portable printer.
+  const printBtn = (r) => (
+    <button className="btn btn-ghost btn-sm" title="Print this entry" aria-label="Print this entry"
+            onClick={() => printLedgerEntrySlip(settings, r)}>
+      <Printer size={14} />
+    </button>
+  );
 
   const onPDF = () => printReport({
     title: pageTitle, subtitle: scope, shopName: settings.shopName,
@@ -150,6 +159,7 @@ export default function LedgerBook({ mode = 'regular' }) {
                     {!partyId && <th>Party</th>}
                     <th>Description</th>
                     <th className="r">Debit</th><th className="r">Credit</th><th className="r">Balance</th>
+                    <th style={{ width: 44 }}></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -174,6 +184,7 @@ export default function LedgerBook({ mode = 'regular' }) {
                           {money(r.balance)}
                         </span>
                       </td>
+                      <td>{printBtn(r)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -183,6 +194,7 @@ export default function LedgerBook({ mode = 'regular' }) {
                     <td className="r">{money(totals.debit)}</td>
                     <td className="r">{money(totals.credit)}</td>
                     <td className="r" style={{ fontSize: 15 }}>{money(totals.closing)}</td>
+                    <td></td>
                   </tr>
                 </tfoot>
               </table>
@@ -202,6 +214,7 @@ export default function LedgerBook({ mode = 'regular' }) {
                     {!partyId && <span>{r.party}</span>}
                     <span className="spacer" />
                     <span>Balance {money(r.balance)}</span>
+                    {printBtn(r)}
                   </div>
                 </div>
               ))}

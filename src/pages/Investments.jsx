@@ -6,7 +6,7 @@
 // the profit figures.
 
 import { useMemo, useState } from 'react';
-import { Plus, PiggyBank, Download, Save, Trash2 } from 'lucide-react';
+import { Plus, PiggyBank, Download, Save, Trash2, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import api from '../lib/api';
 import {
@@ -14,6 +14,7 @@ import {
 } from '../components/ui';
 import { money, fmtDate, norm, todayISO, r2 } from '../lib/format';
 import { exportExcel } from '../lib/exporters';
+import { printInvestmentSlip } from '../lib/slipPrint';
 
 export default function Investments() {
   const { data, settings, methods, mutate, toast } = useApp();
@@ -54,9 +55,15 @@ export default function Investments() {
   };
 
   const delBtn = (v) => (
-    <button className="btn btn-ghost btn-sm" title="Delete this investment" onClick={() => setDeleting(v)}>
-      <Trash2 size={14} color="var(--danger)" />
-    </button>
+    <>
+      <button className="btn btn-ghost btn-sm" title="Print this investment" aria-label="Print this investment"
+              onClick={() => printInvestmentSlip(settings, v)}>
+        <Printer size={14} />
+      </button>
+      <button className="btn btn-ghost btn-sm" title="Delete this investment" onClick={() => setDeleting(v)}>
+        <Trash2 size={14} color="var(--danger)" />
+      </button>
+    </>
   );
 
   return (
@@ -86,7 +93,7 @@ export default function Investments() {
             <div className="table-wrap hide-mobile">
               <table className="tbl">
                 <thead>
-                  <tr><th>Date</th><th>Investor</th><th>Into</th><th>Note</th><th className="r">Amount</th><th style={{ width: 50 }}></th></tr>
+                  <tr><th>Date</th><th>Investor</th><th>Into</th><th>Note</th><th className="r">Amount</th><th style={{ width: 80 }}></th></tr>
                 </thead>
                 <tbody>
                   {rows.map((v) => (

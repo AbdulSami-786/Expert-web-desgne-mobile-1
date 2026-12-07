@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft, Download, Smartphone, ArrowDownLeft, ArrowUpRight, Wallet, PlusCircle, Pencil, Trash2,
+  ArrowLeft, Download, Smartphone, ArrowDownLeft, ArrowUpRight, Wallet, PlusCircle, Pencil, Trash2, Printer,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import api from '../lib/api';
@@ -12,6 +12,7 @@ import { SimModal, AddBalanceModal } from '../components/forms/SimForms';
 import { simHistory, simSummaries } from '../lib/calc';
 import { money, fmtDate, r2 } from '../lib/format';
 import { exportExcel } from '../lib/exporters';
+import { printSimEntrySlip } from '../lib/slipPrint';
 
 export default function SimLedger() {
   const { id } = useParams();
@@ -57,11 +58,19 @@ export default function SimLedger() {
 
   const kind = (r) => (r.source === 'service' ? 'Sold' : r.source === 'opening' ? 'Opening' : 'Added');
 
-  const removeBtn = (r) => (r.removable ? (
-    <button className="btn btn-ghost btn-sm" title="Delete this entry" onClick={() => setRemoving(r)}>
-      <Trash2 size={14} color="var(--danger)" />
-    </button>
-  ) : null);
+  const removeBtn = (r) => (
+    <>
+      <button className="btn btn-ghost btn-sm" title="Print this entry" aria-label="Print this entry"
+              onClick={() => printSimEntrySlip(settings, sim, r)}>
+        <Printer size={14} />
+      </button>
+      {r.removable && (
+        <button className="btn btn-ghost btn-sm" title="Delete this entry" onClick={() => setRemoving(r)}>
+          <Trash2 size={14} color="var(--danger)" />
+        </button>
+      )}
+    </>
+  );
 
   return (
     <>
@@ -92,7 +101,7 @@ export default function SimLedger() {
                   <tr>
                     <th>Date</th><th>Description</th><th>Type</th>
                     <th className="r">Credit</th><th className="r">Debit</th><th className="r">Balance</th>
-                    <th style={{ width: 50 }}></th>
+                    <th style={{ width: 80 }}></th>
                   </tr>
                 </thead>
                 <tbody>

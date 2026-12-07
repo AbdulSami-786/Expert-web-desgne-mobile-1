@@ -112,6 +112,152 @@ export function printSalarySlip(data, settings, emp, month = todayISO().slice(0,
   });
 }
 
+/* ------------------------------------------------------------------------
+   One-entry slips: the print button on every row of a ledger / list.
+   Each is a small voucher on the same portable-printer paper as a bill.
+   ------------------------------------------------------------------------ */
+
+const ACCOUNT_KIND = {
+  payment: 'Payment', expense: 'Expense', salary: 'Salary', supplier: 'Supplier payment',
+  investment: 'Investment', refund: 'Refund', opening: 'Opening balance', sim: 'SIM balance',
+  transfer: 'Transfer',
+};
+
+/** A Ledger Book line (a sale, a payment received, a return ...) as a slip. */
+export function printLedgerEntrySlip(settings, r) {
+  const credit = Number(r.credit) > 0;
+  printVoucher({
+    title: `Ledger - ${r.ref || ''}`, heading: 'Ledger Entry', settings,
+    fields: [
+      ['Date', fmtDate(r.date)],
+      ...(r.ref ? [['Ref', String(r.ref)]] : []),
+      ...(r.party ? [['Party', r.party]] : []),
+      ['Entry', r.desc || ''],
+      ...(r.kind === 'void' ? [['Status', 'Voided']] : r.kind === 'reversal' ? [['Status', 'Reversed']] : []),
+    ],
+    grand: credit ? { label: 'CREDIT (-)', value: money(r.credit) } : { label: 'DEBIT (+)', value: money(r.debit) },
+    footer: r.balance != null ? `Balance after: ${money(r.balance)}` : '',
+  });
+}
+
+/** A line of a party's or supplier's statement (bill, payment, return, refund ...) as a slip. */
+export function printStatementEntrySlip(settings, {
+  who, whoLabel = 'Party', e, debitLabel = 'DEBIT (+)', creditLabel = 'CREDIT (-)',
+}) {
+  const grand = Number(e.debit) > 0 ? { label: debitLabel, value: money(e.debit) }
+    : Number(e.credit) > 0 ? { label: creditLabel, value: money(e.credit) }
+    : Number(e.pending) > 0 ? { label: 'CHEQUE (NOT CLEARED)', value: money(e.pending) }
+    : { label: 'AMOUNT', value: money(0) };
+  printVoucher({
+    title: `${e.title || 'Entry'} - ${who || ''}`, heading: 'Entry', settings,
+    fields: [
+      ['Date', e.type === 'opening' ? '—' : fmtDate(e.date)],
+      [whoLabel, who || ''],
+      ['Entry', e.title || ''],
+      ...(e.detail ? [['Detail', e.detail]] : []),
+      ...(e.method ? [['Method', e.method]] : []),
+      ...(e.voided ? [['Status', 'Cancelled']] : e.reversed ? [['Status', 'Reversed']] : []),
+    ],
+    grand,
+    footer: e.balance != null ? `Balance after: ${money(e.balance)}` : '',
+  });
+}
+
+/** One return against a bill (and the refund paid for it, if any) as a slip. */
+export function printReturnSlip(data, settings, ret) {
+  const bill = data.bills.find((b) => b.id === ret.billId);
+  const party = bill ? data.parties.find((p) => p.id === bill.partyId) : null;
+  const item = data.items.find((i) => i.id === ret.itemId);
+  const refund = Number(ret.refundAmount) || 0;
+  printVoucher({
+    title: `Return - ${bill?.billNo || ''}`, heading: 'Return', settings,
+    fields: [
+      ['Date', fmtDate(ret.date)],
+      ['Bill', bill?.billNo || '—'],
+      ['Party', party?.name || '—'],
+      ['Item', item?.name || 'Item'],
+      ['Qty', `${ret.qty}${item?.baseUnit ? ` ${item.baseUnit}` : ''}`],
+      ['Restocked', ret.restock ? 'Yes' : 'No'],
+      ...(ret.note ? [['Note', ret.note]] : []),
+    ],
+    entries: refund > 0
+      ? [{ label: `Refund paid (${ret.refundMethod || 'Cash'})`, value: money(refund) }] : [],
+    grand: { label: 'RETURN VALUE', value: money(ret.valueAdjusted) },
+    signatures: ['Received by'],
+  });
+}
+
+/** One line of an account's statement: money IN or money OUT on that payment method. */
+export function printAccountEntrySlip(settings, method, r) {
+  const isIn = r.direction === 'in';
+  printVoucher({
+    title: `${method} - ${isIn ? 'Money In' : 'Money Out'}`,
+    heading: `${method} - ${isIn ? 'Money In' : 'Money Out'}`, settings,
+    fields: [
+      ['Date', fmtDate(r.date)],
+      ['Account', method],
+      ['Type', ACCOUNT_KIND[r.relatedType] || 'Entry'],
+      ['Entry', r.desc || ''],
+    ],
+    grand: { label: isIn ? 'MONEY IN' : 'MONEY OUT', value: money(r.amount) },
+    footer: r.runningBalance != null ? `${method} balance after: ${money(r.runningBalance)}` : '',
+    signatures: isIn ? [] : ['Received by'],
+  });
+}
+
+/** Money the owner put into the business, as a slip. */
+export function printInvestmentSlip(settings, v) {
+  printVoucher({
+    title: `Investment${v.investor ? ` - ${v.investor}` : ''}`, heading: 'Investment', settings,
+    fields: [
+      ['Date', fmtDate(v.date)],
+      ...(v.investor ? [['Investor', v.investor]] : []),
+      ['Into', v.method || 'Cash'],
+      ...(v.note ? [['Note', v.note]] : []),
+    ],
+    grand: { label: 'AMOUNT', value: money(v.amount) },
+    signatures: ['Received by'],
+  });
+}
+
+/** One credit / debit on a SIM as a slip. */
+export function printSimEntrySlip(settings, sim, r) {
+  const credit = r.type === 'credit';
+  const kind = r.source === 'service' ? 'Sold' : r.source === 'opening' ? 'Opening' : 'Added';
+  printVoucher({
+    title: `SIM ${sim?.name || ''} - ${kind}`, heading: 'SIM Balance', settings,
+    fields: [
+      ['Date', fmtDate(r.date)],
+      ['SIM', `${sim?.name || ''}${sim?.number ? ` ${sim.number}` : ''}`],
+      ['Type', kind],
+      ['Entry', r.desc || ''],
+      ...(r.method ? [['Paid from', r.method]] : []),
+    ],
+    grand: { label: credit ? 'CREDIT (+)' : 'DEBIT (-)', value: money(r.amount) },
+    footer: r.runningBalance != null ? `SIM balance after: ${money(r.runningBalance)}` : '',
+  });
+}
+
+/** One cheque (number, bank, who it is from, when it clears, and its status) as a slip. */
+export function printChequeSlip(settings, c) {
+  const status = c.status === 'cleared' ? 'Cleared' : c.status === 'bounced' ? 'Bounced' : 'Pending';
+  printVoucher({
+    title: `Cheque ${c.chequeNo || ''}`, heading: 'Cheque', settings,
+    fields: [
+      ['Cheque No', c.chequeNo || '—'],
+      ['Bank', c.bankName || '—'],
+      ...(c.accountHolder ? [['Holder', c.accountHolder]] : []),
+      ['Party', c.partyName || c.party?.name || '—'],
+      ...(c.bill?.billNo ? [['Bill', c.bill.billNo]] : []),
+      ['Issued', fmtDate(c.dateIssued)],
+      ['Clears on', fmtDate(c.dateDue)],
+      ['Status', status],
+      ...(c.note ? [['Note', c.note]] : []),
+    ],
+    grand: { label: 'AMOUNT', value: money(c.amount) },
+  });
+}
+
 /** One salary / advance / bonus payment as a slip. */
 export function printEmployeePayment(settings, emp, t) {
   printVoucher({

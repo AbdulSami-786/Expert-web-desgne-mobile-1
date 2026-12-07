@@ -47,6 +47,7 @@ import { money, fmtDate, waLink, shareLink, AGING_META, r2, todayISO } from '../
 import {
   exportExcel, printReport, raw, escapeHTML, downloadBillPDF,
 } from '../lib/exporters';
+import { printStatementEntrySlip } from '../lib/slipPrint';
 
 /**
  * A party with its own password shows a lock screen first. The ledger itself
@@ -218,6 +219,9 @@ function PartyLedgerView({ onRelock }) {
     if (adv) return setDelAdvanceFor(adv);
     return setDelOrphanFor(e);
   };
+
+  // Print one statement line on the portable printer.
+  const printEntry = (e) => printStatementEntrySlip(settings, { who: party.name, whoLabel: 'Party', e });
 
   const itemName = (itemId) => data.items.find((i) => i.id === itemId)?.name || 'Item';
 
@@ -526,6 +530,10 @@ function PartyLedgerView({ onRelock }) {
                         </td>
                         <td onClick={(ev) => ev.stopPropagation()}>
                           <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
+                            {!e.isPart && (
+                              <Button size="sm" icon={Printer} onClick={() => printEntry(e)}
+                                      title="Print this entry" />
+                            )}
                             {e.billId && (
                               <Button size="sm" icon={Receipt}
                                       onClick={() => setReceiptFor(e.billId)}
@@ -649,8 +657,14 @@ function PartyLedgerView({ onRelock }) {
                       )}
                       {!e.isPart && <span style={{ fontWeight: 700 }}>Bal {money(e.balance)}</span>}
                     </div>
-                    {(e.billId || (e.paymentId && !e.reversed) || e.chequeId || e.supplierPaymentId) && (
+                    {(!e.isPart || e.billId || (e.paymentId && !e.reversed) || e.chequeId || e.supplierPaymentId) && (
                       <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
+                        {!e.isPart && (
+                          <Button size="sm" icon={Printer}
+                                  onClick={(ev) => { ev.stopPropagation(); printEntry(e); }}>
+                            Print
+                          </Button>
+                        )}
                         {e.billId && (
                           <Button size="sm" icon={Receipt}
                                   onClick={(ev) => { ev.stopPropagation(); setReceiptFor(e.billId); }}>

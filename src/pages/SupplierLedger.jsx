@@ -28,6 +28,7 @@ import {
 import { money, fmtDate, r2, norm } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
+import { printStatementEntrySlip } from '../lib/slipPrint';
 
 export default function SupplierLedger() {
   usePrintShortcut(() => onPrint());
@@ -179,6 +180,13 @@ export default function SupplierLedger() {
       [`${settings.shopName} — Supplier ledger: ${supplier.name}`, `${balanceLabel}: ${money(Math.abs(balance))}`]);
     toast('Ledger exported');
   };
+
+  // Print one ledger line on the portable printer.
+  const printEntry = (r) => printStatementEntrySlip(settings, {
+    who: supplier.name, whoLabel: 'Supplier', e: r,
+    debitLabel: linkedParty ? 'YOU OWE MORE (+)' : 'PURCHASED (+)',
+    creditLabel: linkedParty ? 'YOU OWE LESS (-)' : 'PAID / RETURNED (-)',
+  });
 
   const onPrint = () => printReport({
     title: `Supplier Ledger — ${supplier.name}`,
@@ -585,7 +593,7 @@ export default function SupplierLedger() {
                 <tr>
                   <th>Date</th><th>Entry</th>
                   <th className="r">{headers[3]}</th><th className="r">{headers[4]}</th>
-                  <th className="r">Balance</th><th style={{ width: 44 }}></th>
+                  <th className="r">Balance</th><th style={{ width: 80 }}></th>
                 </tr>
               </thead>
               <tbody>
@@ -617,7 +625,11 @@ export default function SupplierLedger() {
                         {money(Math.abs(r.balance))}{r.balance < -0.004 ? ' adv' : ''}
                       </span>
                     </td>
-                    <td onClick={(e) => e.stopPropagation()}>
+                    <td onClick={(e) => e.stopPropagation()} style={{ whiteSpace: 'nowrap' }}>
+                      <button className="btn btn-ghost btn-sm" title="Print this entry" aria-label="Print this entry"
+                              onClick={() => printEntry(r)}>
+                        <Printer size={14} />
+                      </button>
                       {(r.type === 'payment' || r.type === 'return') && (
                         <button className="btn btn-ghost btn-sm" title="Delete this entry"
                                 onClick={() => setDeleting(r)}>

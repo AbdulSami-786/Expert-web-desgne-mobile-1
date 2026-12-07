@@ -10,6 +10,7 @@ import { accountLedger, accountBalances } from '../lib/calc';
 import { money, fmtDate, r2 } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
+import { printAccountEntrySlip } from '../lib/slipPrint';
 
 export default function AccountLedger() {
   usePrintShortcut(() => onPDF());
@@ -44,6 +45,14 @@ export default function AccountLedger() {
       [`${settings.shopName} — ${method} Statement`, `Closing balance: ${money(summary.balance)}`]);
     toast('Statement exported');
   };
+
+  // Print one money-in / money-out entry on the portable printer.
+  const printBtn = (r) => (
+    <button className="btn btn-ghost btn-sm" title="Print this entry" aria-label="Print this entry"
+            onClick={() => printAccountEntrySlip(settings, method, r)}>
+      <Printer size={14} />
+    </button>
+  );
 
   const onPDF = () => printReport({
     title: `${method} Statement`, subtitle: `${rows.length} transactions`,
@@ -83,6 +92,7 @@ export default function AccountLedger() {
                   <tr>
                     <th>Date</th><th>Description</th><th>Type</th>
                     <th className="r">In</th><th className="r">Out</th><th className="r">Balance</th>
+                    <th style={{ width: 44 }}></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -112,6 +122,7 @@ export default function AccountLedger() {
                           : <span className="muted">—</span>}
                       </td>
                       <td className="r strong"><Money value={r.runningBalance} /></td>
+                      <td>{printBtn(r)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -121,6 +132,7 @@ export default function AccountLedger() {
                     <td className="r">{money(summary.in)}</td>
                     <td className="r">{money(summary.out)}</td>
                     <td className="r" style={{ fontSize: 15 }}>{money(summary.balance)}</td>
+                    <td></td>
                   </tr>
                 </tfoot>
               </table>
@@ -139,6 +151,7 @@ export default function AccountLedger() {
                     <span>{fmtDate(r.date)}</span>
                     <span className="spacer" />
                     <span>Balance {money(r.runningBalance)}</span>
+                    {printBtn(r)}
                   </div>
                 </div>
               ))}
