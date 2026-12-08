@@ -258,6 +258,43 @@ export function printChequeSlip(settings, c) {
   });
 }
 
+/** One Notes entry (note text + payment in / out) as a slip. */
+export function printNoteSlip(settings, n) {
+  const out = n.type === 'out';
+  printVoucher({
+    title: 'Note', heading: 'Note', settings,
+    fields: [
+      ['Date', fmtDate(n.date)],
+      ['Payment', out ? 'Out (-)' : 'In (+)'],
+      ['Note', String(n.text ?? '') || '—'],
+      ...(n.createdBy ? [['By', n.createdBy]] : []),
+    ],
+    grand: { label: out ? 'PAYMENT OUT (-)' : 'PAYMENT IN (+)', value: money(n.amount) },
+  });
+}
+
+/** Every Notes entry on one slip, newest first, with the In / Out totals and the net total. */
+export function printNotesList(settings, notes) {
+  const sum = (isOut) => r2(notes.reduce(
+    (s, n) => s + ((n.type === 'out') === isOut ? Number(n.amount) || 0 : 0), 0));
+  const inTotal = sum(false);
+  const outTotal = sum(true);
+  const net = r2(inTotal - outTotal);
+  printVoucher({
+    title: 'Notes', heading: 'Notes', settings,
+    fields: [['Entries', String(notes.length)]],
+    entries: [
+      ...notes.flatMap((n) => [
+        { label: `${fmtDate(n.date)} ${String(n.text ?? '').trim() || 'Note'}`,
+          value: `${n.type === 'out' ? '-' : '+'}${money(n.amount)}` },
+      ]),
+      { label: 'Payment In (+)', value: money(inTotal) },
+      { label: 'Payment Out (-)', value: money(outTotal) },
+    ],
+    grand: { label: 'TOTAL', value: `${net < 0 ? '-' : ''}${money(Math.abs(net))}` },
+  });
+}
+
 /** One salary / advance / bonus payment as a slip. */
 export function printEmployeePayment(settings, emp, t) {
   printVoucher({

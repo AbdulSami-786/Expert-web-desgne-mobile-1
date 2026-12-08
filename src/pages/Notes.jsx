@@ -20,6 +20,7 @@ import {
 import { money, fmtDate, norm, todayISO, r2 } from '../lib/format';
 import { printReport } from '../lib/exporters';
 import { usePrintShortcut } from '../lib/usePrintShortcut';
+import { printNoteSlip, printNotesList } from '../lib/slipPrint';
 
 // Where the first version of this page kept its notes (this browser only). Anything still there is
 // offered for upload to the shared list, once.
@@ -111,8 +112,18 @@ export default function Notes() {
     });
   };
 
+  // Every entry (whatever is typed in the search box) as one slip on the portable printer.
+  const onSlip = () => {
+    if (!sorted.length) { toast('There are no notes to print yet', 'info'); return; }
+    printNotesList(settings, sorted);
+  };
+
   const actions = (n) => (
     <>
+      <button className="btn btn-ghost btn-sm" title="Print this note on the portable printer"
+              aria-label="Print this note" onClick={() => printNoteSlip(settings, n)}>
+        <Printer size={14} />
+      </button>
       <button className="btn btn-sm" title="Edit this note" onClick={() => setEditing(n)} disabled={outdated}>
         <Pencil size={14} /> Edit
       </button>
@@ -131,6 +142,8 @@ export default function Notes() {
     <>
       <PageHead title="Notes" subtitle={`${notes.length} ${notes.length === 1 ? 'entry' : 'entries'} · shared with all users · not linked to any report`}>
         <SearchBar value={q} onChange={setQ} placeholder="Search notes…" />
+        <Button icon={Printer} onClick={onSlip} disabled={!sorted.length}
+                title="Print every note on the portable printer (slip size)">Slip</Button>
         <Button icon={Printer} onClick={onPDF} disabled={!sorted.length}>PDF</Button>
         <Button variant="primary" icon={Plus} onClick={() => setEditing('new')} disabled={outdated}>Add Note</Button>
       </PageHead>
@@ -161,7 +174,7 @@ export default function Notes() {
             <div className="table-wrap hide-mobile">
               <table className="tbl">
                 <thead>
-                  <tr><th>Date</th><th>Note</th><th className="r">Payment</th><th style={{ width: 130 }}></th></tr>
+                  <tr><th>Date</th><th>Note</th><th className="r">Payment</th><th style={{ width: 170 }}></th></tr>
                 </thead>
                 <tbody>
                   {rows.map((n) => (
