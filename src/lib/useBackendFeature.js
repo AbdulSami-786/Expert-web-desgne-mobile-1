@@ -22,6 +22,7 @@ const PROBES = {
   updateStockLossFrom: () => api.updateStockLoss({ supplierId: 'probe' }),
   bulkCleanup: () => api.bulkCleanup({}),
   saveNote: () => api.saveNote({}),
+  saveStockClaim: () => api.saveStockClaim({}),
 };
 
 // 'ok' | 'old'. An outage is not remembered: it says nothing about the script.

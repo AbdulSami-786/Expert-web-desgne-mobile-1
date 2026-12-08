@@ -27,7 +27,7 @@ const EMPTY = {
   cheques: [], partyAdvances: [], purchases: [],
   employees: [], employeeTx: [],
   expenses: [], stockLoss: [], assets: [], investments: [], transfers: [], oldSales: [],
-  notes: [],
+  notes: [], stockClaims: [],
   sims: [], simTx: [],
   activityLog: [], partyLedgerLinks: [],
   suppliers: [], purchaseBills: [], supplierPayments: [], supplierReturns: [],
@@ -196,6 +196,7 @@ export function AppProvider({ children }) {
       saveExpense: 'The expense', saveEmployee: 'The employee', addEmployeeTx: 'The entry',
       saveAsset: 'The asset', saveInvestment: 'The investment', saveStockLoss: 'The stock loss', saveCheque: 'The cheque',
       addAdvance: 'The advance', voidBill: 'Cancelling the bill', saveNote: 'The note', deleteNote: 'Deleting the note',
+      saveStockClaim: 'The claim', deleteStockClaim: 'Removing the claim',
     };
 
     const onDrained = () => { refresh({ silent: true }).catch(() => {}); };

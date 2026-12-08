@@ -107,6 +107,11 @@ var SCHEMA = {
   // is always positive. NOTHING else reads this tab: no balance, account, report or profit figure uses it.
   // Created on first use.
   Notes: ['id', 'text', 'amount', 'type', 'date', 'createdAt', 'createdBy'],
+  // Claim stock: damaged goods the shop is claiming from a supplier. Damaged stock moved to "Claim"
+  // leaves the Damaged list and shows under Claim (goods returned to the supplier show there too).
+  // A claim never changes stock or money: the goods already left the shelf as damaged. `value` is
+  // qty x cost. Created on first use.
+  StockClaims: ['id', 'supplierId', 'itemId', 'qty', 'value', 'date', 'note', 'createdAt', 'createdBy'],
   ActivityLog: ['id', 'entityType', 'entityId', 'action', 'description', 'oldValue',
                 'newValue', 'user', 'timestamp'],
   // fullName/status/allowedPages/createdAt appended (never inserted). role is
@@ -142,6 +147,7 @@ var TAB_TO_KEY = {
   SimTransactions: 'simTx',
   OldSales: 'oldSales',
   Notes: 'notes',
+  StockClaims: 'stockClaims',
   ActivityLog: 'activityLog',
   PartyLedgerLinks: 'partyLedgerLinks',
   Suppliers: 'suppliers',
@@ -193,7 +199,7 @@ var BOOLEAN = { reversed: 1, restock: 1, active: 1, isAdvance: 1 };
  * Deploy > Manage deployments > pencil > Version: New version > Deploy).
  */
 var BACKEND_VERSION = '1.17.0';
-var BACKEND_FEATURES = ['transfers', 'expenseCategories','deleteExpense', 'deleteSupplier', 'deleteChequePayment','adoptPurchases', 'addRefund', 'supplierOnBillLines', 'installPlan', 'idHints', 'deleteParty', 'deleteReturn', 'deleteBill', 'purgeEntries', 'unlinkPartySupplier', 'investments', 'deleteAsset', 'addOldSales', 'bulkCleanup', 'mistakenBill', 'mobileBalance', 'editStockLoss', 'transferService', 'lossSupplier', 'notes'];
+var BACKEND_FEATURES = ['transfers', 'expenseCategories','deleteExpense', 'deleteSupplier', 'deleteChequePayment','adoptPurchases', 'addRefund', 'supplierOnBillLines', 'installPlan', 'idHints', 'deleteParty', 'deleteReturn', 'deleteBill', 'purgeEntries', 'unlinkPartySupplier', 'investments', 'deleteAsset', 'addOldSales', 'bulkCleanup', 'mistakenBill', 'mobileBalance', 'editStockLoss', 'transferService', 'lossSupplier', 'notes', 'stockClaims'];
 
 function doGet(e) {
   return json({
@@ -225,7 +231,7 @@ var REPLAY_GUARDED = {
   saveSim: 1, addSimBalance: 1, saveBalanceService: 1, saveTransferService: 1, saveStockLossFrom: 1,
   saveCheque: 1, settleParty: 1,
   savePurchaseBill: 1, adoptPurchases: 1, addSupplierPayment: 1, addSupplierReturn: 1, saveSupplier: 1,
-  setOffParty: 1, addOldSales: 1, bulkCleanup: 1, saveNote: 1
+  setOffParty: 1, addOldSales: 1, bulkCleanup: 1, saveNote: 1, saveStockClaim: 1
 };
 
 /** How long a completed request's result stays replayable, in seconds. */
@@ -421,6 +427,8 @@ function route(action, p, token) {
     case 'deleteInvestment': return deleteInvestment(p);
     case 'saveNote':         return saveNote(p);
     case 'deleteNote':       return deleteNote(p);
+    case 'saveStockClaim':   return saveStockClaim(p);
+    case 'deleteStockClaim': return deleteStockClaim(p);
     case 'saveTransfer':     return saveTransfer(p);
     case 'saveTransferService': return saveTransfer(p);
     case 'deleteTransfer':   return deleteTransfer(p);
@@ -1526,7 +1534,7 @@ function syncPush(p) {
     'Payments', 'Returns', 'Cheques', 'PartyAdvances',
     'EmployeeTransactions', 'Expenses', 'StockLoss',
     'SupplierPayments', 'SupplierReturns', 'Investments', 'Transfers', 'Sims', 'SimTransactions',
-    'OldSales', 'Notes', 'ActivityLog'
+    'OldSales', 'Notes', 'StockClaims', 'ActivityLog'
   ];
 
   return withLock(function () {
@@ -4801,6 +4809,42 @@ function saveNote(p) {
 function deleteNote(p) {
   return withLock(function () {
     if (!deleteRowById('Notes', p.id)) fail('Note not found');
+    return { ok: true };
+  });
+}
+
+/**
+ * Claim stock: move damaged goods of a supplier to "Claim" (the goods are being claimed from them).
+ * Changes no stock and no money: the goods already left the shelf as damaged.
+ * (Mirrors 'saveStockClaim' of the browser adapter.)
+ */
+function saveStockClaim(p) {
+  return withLock(function () {
+    var sup = getById('Suppliers', p.supplierId);
+    if (!sup) fail('Select a supplier');
+    var item = getById('Items', p.itemId);
+    if (!item) fail('Select an item');
+    var qty = Number(p.qty);
+    if (!(qty > 0)) fail('Claim quantity must be greater than zero');
+    var rec = {
+      id: uid('clm'), supplierId: p.supplierId, itemId: p.itemId, qty: r2(qty),
+      value: r2(p.value), date: /^\d{4}-\d{2}-\d{2}$/.test(String(p.date || '')) ? p.date : todayISO(),
+      note: p.note || '', createdAt: nowISO(), createdBy: ACTING_USER
+    };
+    appendRow('StockClaims', rec);
+    logActivity('stockClaim', rec.id, 'create',
+      'Claim: ' + rec.qty + ' x ' + item.name + ' from ' + sup.name);
+    return rec;
+  });
+}
+
+/** Take a claim back: its goods return to the supplier's Damaged list. */
+function deleteStockClaim(p) {
+  return withLock(function () {
+    var c = getById('StockClaims', p.id);
+    if (!c) fail('Claim not found');
+    deleteRowById('StockClaims', p.id);
+    logActivity('stockClaim', p.id, 'delete', 'Removed claim of ' + c.qty + ' (back to Damaged)', c, null);
     return { ok: true };
   });
 }

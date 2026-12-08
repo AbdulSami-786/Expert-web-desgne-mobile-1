@@ -19,11 +19,12 @@ import SupplierForm from '../components/forms/SupplierForm';
 import PurchaseBillModal from '../components/forms/PurchaseBillModal';
 import SupplierPaymentModal from '../components/forms/SupplierPaymentModal';
 import SupplierReturnModal from '../components/forms/SupplierReturnModal';
+import ClaimStockModal from '../components/forms/ClaimStockModal';
 import LineDeliveryModal, { DeliveredCount } from '../components/forms/LineDeliveryModal';
 import {
   supplierBalance, derivePurchaseBills, supplierCombinedStatement, purchaseBillLines, rangeFor,
   purchaseReceipt, lineReceivedQty, LEDGER_TABS, inLedgerTab, supplierNetBalance, deriveBills,
-  supplierStockRows, supplierItemSales,
+  supplierStockRows, supplierItemSales, supplierClaimRows,
 } from '../lib/calc';
 import { money, fmtDate, r2, norm } from '../lib/format';
 import { exportExcel, printReport } from '../lib/exporters';
@@ -135,13 +136,34 @@ export default function SupplierLedger() {
     })
     .filter((r) => !term || norm(r.name).includes(term))
     .sort((a, b) => a.name.localeCompare(b.name)), [id, data, term, salesByItem]);
-  // Three separate lists. Damaged is never mixed into Sold or Out of stock: an item that was only
-  // written off as damaged shows under Damaged, not under Out of stock.
+  // Four separate lists. Damaged is never mixed into Sold or Out of stock: an item that was only
+  // written off as damaged shows under Damaged, not under Out of stock. The workflow is
+  //   bought -> Available;  logged damaged -> Damaged;  moved to claim / sent back to the supplier -> Claim.
+  // A claim changes no stock (the goods already left the shelf), it only moves them to the Claim tab.
   const [stockTab, setStockTab] = useState('available');
+  const [claimFor, setClaimFor] = useState(null);      // stock row being moved to Claim
+  const [unclaiming, setUnclaiming] = useState(null);  // claim entry being put back on Damaged
+  const [openClaims, setOpenClaims] = useState(() => new Set());
+  const toggleClaim = (itemId) => setOpenClaims((s) => {
+    const n = new Set(s);
+    if (n.has(itemId)) n.delete(itemId); else n.add(itemId);
+    return n;
+  });
   const inStockRows = stockRows.filter((r) => r.available > 0);
-  const noStockRows = stockRows.filter((r) => !(r.available > 0) && (r.soldUnits > 0 || !(r.damaged > 0)));
-  const damagedRows = stockRows.filter((r) => r.damaged > 0);
-  const shownStock = { available: inStockRows, out: noStockRows, damaged: damagedRows }[stockTab];
+  // An item sent back to the supplier lives under Claim, not Out of stock (unless some of it was sold).
+  const noStockRows = stockRows.filter((r) => !(r.available > 0)
+    && (r.soldUnits > 0 || !(r.damaged > 0 || r.returned > 0)));
+  // What is still damaged: everything already moved to Claim has left this list.
+  const damagedRows = stockRows.filter((r) => r.damagedLeft > 0);
+  const claimRows = useMemo(() => supplierClaimRows(id, data)
+    .map((r) => {
+      const it = data.items.find((i) => i.id === r.itemId);
+      return { ...r, name: it?.name || 'Item', unit: it?.baseUnit || '' };
+    })
+    .filter((r) => !term || norm(r.name).includes(term))
+    .sort((a, b) => a.name.localeCompare(b.name)), [id, data, term]);
+  const stockLists = { available: inStockRows, out: noStockRows, damaged: damagedRows, claim: claimRows };
+  const shownStock = stockLists[stockTab];
   const stockTotals = useMemo(() => ({
     value: r2(stockRows.reduce((s, r) => s + r.value, 0)),
     saleAmount: r2(stockRows.reduce((s, r) => s + r.saleAmount, 0)),
@@ -196,6 +218,13 @@ export default function SupplierLedger() {
     rows: exportRows,
     meta: [`${balanceLabel}: ${money(Math.abs(balance))}`],
   });
+
+  // Take a claim back: its goods return to the Damaged tab. No stock or money moves.
+  const doUnclaim = async () => {
+    const c = unclaiming;
+    setUnclaiming(null);
+    await mutate(() => api.deleteStockClaim(c.id), 'Back on the Damaged list').catch(() => {});
+  };
 
   const doVoid = async () => {
     const b = voiding;
@@ -372,7 +401,7 @@ export default function SupplierLedger() {
       </div>
 
       <Card title="Stock from this supplier"
-            subtitle={`${inStockRows.length} available · ${noStockRows.length} out of stock · ${damagedRows.length} damaged · ${money(stockTotals.value)} stock left at cost · ${money(stockTotals.saleAmount)} sold so far — tap an item to see its sales`}
+            subtitle={`${inStockRows.length} available · ${noStockRows.length} out of stock · ${damagedRows.length} damaged · ${claimRows.length} in claim · ${money(stockTotals.value)} stock left at cost · ${money(stockTotals.saleAmount)} sold so far — tap an item to see its sales`}
             tight>
         {!stockRows.length ? (
           <Empty icon={Package} title={term ? 'No matching items' : 'No stock bought yet'}
@@ -380,19 +409,97 @@ export default function SupplierLedger() {
         ) : (
           <>
           <div className="seg" style={{ margin: '10px 12px', flexWrap: 'wrap' }}>
-            {[['available', 'Available', inStockRows], ['out', 'Out of stock', noStockRows], ['damaged', 'Damaged', damagedRows]]
+            {[['available', 'Available', inStockRows], ['out', 'Out of stock', noStockRows],
+              ['damaged', 'Damaged', damagedRows], ['claim', 'Claim', claimRows]]
               .map(([value, label, list]) => (
                 <button key={value} className={stockTab === value ? 'active' : ''} onClick={() => setStockTab(value)}>
                   {label} <span className="muted small">({list.length})</span>
                 </button>
               ))}
           </div>
-          {!({ available: inStockRows, out: noStockRows, damaged: damagedRows }[stockTab]).length ? (
+          {!stockLists[stockTab].length ? (
             <Empty icon={Package}
-                   title={{ available: 'Nothing in stock', out: 'Nothing is out of stock', damaged: 'No damaged items' }[stockTab]}
+                   title={{ available: 'Nothing in stock', out: 'Nothing is out of stock', damaged: 'No damaged items',
+                     claim: 'Nothing claimed yet' }[stockTab]}
                    message={{ available: 'Every item bought from this supplier is sold out or damaged.',
                      out: 'Items that sell out will be listed here.',
-                     damaged: 'Damaged stock logged against this supplier will be listed here.' }[stockTab]} />
+                     damaged: 'Damaged stock logged against this supplier will be listed here. Use Claim on a row to move it to the Claim tab.',
+                     claim: 'Damaged goods you move to Claim, and goods you return to this supplier, are listed here.' }[stockTab]} />
+          ) : stockTab === 'claim' ? (
+          <div className="table-wrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Item</th><th className="r">Claimed (damaged)</th><th className="r">Returned to supplier</th>
+                  <th className="r">Total</th><th className="r">Value at cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {claimRows.map((r) => {
+                  const open = openClaims.has(r.itemId);
+                  return (
+                    <Fragment key={r.itemId}>
+                      <tr className="clickable" onClick={() => toggleClaim(r.itemId)} title="Show each claim and return">
+                        <td style={{ fontWeight: 600 }}>
+                          {open ? <ChevronDown size={14} style={{ verticalAlign: -2, marginRight: 4 }} />
+                                : <ChevronRight size={14} style={{ verticalAlign: -2, marginRight: 4 }} />}
+                          {r.name}
+                        </td>
+                        <td className="r num">{r.claimed > 0 ? `${r.claimed} ${r.unit}` : <span className="muted">—</span>}</td>
+                        <td className="r num">{r.returned > 0 ? `${r.returned} ${r.unit}` : <span className="muted">—</span>}</td>
+                        <td className="r strong"><span className="num">{r.qty} {r.unit}</span></td>
+                        <td className="r strong"><Money value={r.value} /></td>
+                      </tr>
+                      {open && (
+                        <tr>
+                          <td colSpan={5} style={{ background: '#FAFAFB', padding: '4px 12px 10px 30px' }}>
+                            <table className="tbl" style={{ margin: 0 }}>
+                              <thead>
+                                <tr><th>Date</th><th>What</th><th>Note</th><th className="r">Qty</th>
+                                    <th className="r">Value</th><th style={{ width: 44 }}></th></tr>
+                              </thead>
+                              <tbody>
+                                {r.entries.map((x) => (
+                                  <tr key={`${x.kind}-${x.id}`}>
+                                    <td className="nowrap">{x.date ? fmtDate(x.date) : '—'}</td>
+                                    <td>
+                                      <Pill status={x.kind === 'claim' ? 'partial' : 'neutral'}
+                                            label={x.kind === 'claim' ? 'Claimed (damaged)' : 'Returned to supplier'} />
+                                      {x.ref && <span className="small muted"> · {x.ref}</span>}
+                                    </td>
+                                    <td className="small">{x.note || <span className="muted">—</span>}</td>
+                                    <td className="r num">{x.qty} {r.unit}</td>
+                                    <td className="r"><Money value={x.value} /></td>
+                                    <td>
+                                      {x.kind === 'claim' && (
+                                        <button className="btn btn-ghost btn-sm" title="Put these back on the Damaged list"
+                                                onClick={() => setUnclaiming({ ...x, name: r.name, unit: r.unit })}>
+                                          <Undo2 size={14} />
+                                        </button>
+                                      )}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>{claimRows.length} items</td>
+                  <td className="r">{r2(claimRows.reduce((s, r) => s + r.claimed, 0))}</td>
+                  <td className="r">{r2(claimRows.reduce((s, r) => s + r.returned, 0))}</td>
+                  <td className="r">{r2(claimRows.reduce((s, r) => s + r.qty, 0))}</td>
+                  <td className="r">{money(claimRows.reduce((s, r) => s + r.value, 0))}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
           ) : (
           <div className="table-wrap">
             <table className="tbl">
@@ -402,12 +509,11 @@ export default function SupplierLedger() {
                   <th className="r">Bought</th><th className="r">Sold</th>
                   <th className="r">Sale amount</th>
                   {stockTab === 'damaged'
-                    ? <><th className="r">Damaged</th><th className="r">Cost</th><th className="r">Loss at cost</th></>
+                    ? <><th className="r">Damaged</th><th className="r">Cost</th><th className="r">Loss at cost</th><th style={{ width: 96 }}></th></>
                     : <><th className="r">Available</th><th className="r">Cost</th><th className="r">Stock value</th></>}
                 </tr>
               </thead>
-              {[[stockTab, { available: inStockRows, out: noStockRows, damaged: damagedRows }[stockTab],
-                 stockTab !== 'available']]
+              {[[stockTab, stockLists[stockTab], stockTab !== 'available']]
                 .map(([label, list, out]) => (
                   <tbody key={label}>
                     {list.map((r) => {
@@ -429,10 +535,16 @@ export default function SupplierLedger() {
                             {stockTab === 'damaged' ? (
                               <>
                                 <td className="r strong">
-                                  <span className="num" style={{ color: 'var(--danger)' }}>{r.damaged} {r.unit}</span>
+                                  <span className="num" style={{ color: 'var(--danger)' }}>{r.damagedLeft} {r.unit}</span>
                                 </td>
                                 <td className="r"><Money value={r.cost} /></td>
-                                <td className="r strong"><Money value={r.damaged * r.cost} /></td>
+                                <td className="r strong"><Money value={r.damagedLeft * r.cost} /></td>
+                                <td onClick={(e) => e.stopPropagation()}>
+                                  <button className="btn btn-sm" title="Move these damaged goods to the Claim tab"
+                                          onClick={() => setClaimFor(r)}>
+                                    <HandCoins size={14} /> Claim
+                                  </button>
+                                </td>
                               </>
                             ) : (
                               <>
@@ -448,7 +560,7 @@ export default function SupplierLedger() {
                           </tr>
                           {open && (
                             <tr>
-                              <td colSpan={9} style={{ background: '#FAFAFB', padding: '4px 12px 10px 30px' }}>
+                              <td colSpan={10} style={{ background: '#FAFAFB', padding: '4px 12px 10px 30px' }}>
                                 {r.sales.length ? (
                                   <table className="tbl" style={{ margin: 0 }}>
                                     <thead>
@@ -492,9 +604,10 @@ export default function SupplierLedger() {
                   <td className="r">{money(shownStock.reduce((s, r) => s + r.saleAmount, 0))}</td>
                   {stockTab === 'damaged' ? (
                     <>
-                      <td className="r">{r2(shownStock.reduce((s, r) => s + r.damaged, 0))}</td>
+                      <td className="r">{r2(shownStock.reduce((s, r) => s + r.damagedLeft, 0))}</td>
                       <td></td>
-                      <td className="r">{money(shownStock.reduce((s, r) => s + r.damaged * r.cost, 0))}</td>
+                      <td className="r">{money(shownStock.reduce((s, r) => s + r.damagedLeft * r.cost, 0))}</td>
+                      <td></td>
                     </>
                   ) : (
                     <>
@@ -811,6 +924,15 @@ export default function SupplierLedger() {
       <SupplierPaymentModal open={dialog === 'advance'} supplierId={id} advance
                             onClose={() => setDialog(null)} />
       <SupplierReturnModal open={dialog === 'return'} supplierId={id} onClose={() => setDialog(null)} />
+      <ClaimStockModal open={Boolean(claimFor)} supplierId={id} row={claimFor} onClose={() => setClaimFor(null)} />
+      <Confirm
+        open={Boolean(unclaiming)}
+        title="Put these back on the Damaged list?"
+        message={unclaiming ? `${unclaiming.qty} ${unclaiming.unit} of ${unclaiming.name} will leave the Claim tab and show under Damaged again. Stock and money do not change.` : ''}
+        confirmLabel="Put back"
+        onConfirm={doUnclaim}
+        onCancel={() => setUnclaiming(null)}
+      />
       {linkedParty && (
         <AccountPaymentModal open={receiveOpen} party={linkedParty} bills={partyBills}
                              onClose={(msg) => { setReceiveOpen(false); if (msg) toast(msg); }} />

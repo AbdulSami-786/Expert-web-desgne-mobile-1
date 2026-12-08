@@ -613,11 +613,13 @@ export function itemReceived(itemId, { purchases = [], items = [], purchaseBills
  * that do not, and anything lost, are handed out oldest-purchase-first (opening
  * stock goes first). Goods sent back to this supplier come off their own lines
  * before that. Base-unit quantities.
- * Returns [{ itemId, purchased, returned, sold, available, cost, value }].
+ * Returns [{ itemId, purchased, returned, sold, available, cost, value, damaged, claimed, damagedLeft }].
+ * `damaged` is everything written off; `claimed` is the part of it moved to Claim (a claim changes no
+ * stock: the goods already left the shelf); `damagedLeft` = damaged - claimed, what the Damaged tab shows.
  */
 export function supplierStockRows(supplierId, {
   purchases = [], purchaseBills = [], supplierReturns = [], items = [],
-  billItems = [], bills = [], returns = [], stockLoss = [], oldSales = [],
+  billItems = [], bills = [], returns = [], stockLoss = [], oldSales = [], stockClaims = [],
 } = {}) {
   const voidedBill = new Set(bills.filter((b) => b.status === 'voided').map((b) => b.id));
   const voidedPurchase = new Set(purchaseBills.filter((b) => b.status === 'voided').map((b) => b.id));
@@ -728,13 +730,61 @@ export function supplierStockRows(supplierId, {
     const cost = purchased > 0
       ? r2(mine.reduce((s, p) => s + (Number(p.qty) || 0) * (Number(p.costPrice) || 0), 0) / purchased)
       : 0;
+    const damaged = r2(damagedTaken[supplierId] || 0);
+    const claimed = r2(stockClaims
+      .filter((c) => c.supplierId === supplierId && c.itemId === itemId)
+      .reduce((s, c) => s + (Number(c.qty) || 0), 0));
     return {
       itemId, purchased, returned: r2(returnedBy[supplierId] || 0), sold: r2(takenBy[supplierId] || 0),
       // The same, split: units that went out on sales, and units written off as damaged / expired.
-      soldUnits: r2(soldTaken[supplierId] || 0), damaged: r2(damagedTaken[supplierId] || 0),
+      soldUnits: r2(soldTaken[supplierId] || 0), damaged,
+      claimed, damagedLeft: r2(Math.max(0, damaged - claimed)),
       available, cost, value: r2(available * cost),
     };
   });
+}
+
+/**
+ * The Claim tab of a supplier: every item claimed from them, i.e. damaged goods moved to Claim plus
+ * goods returned to the supplier. Neither changes the stock again (both already left the shelf).
+ * Returns [{ itemId, claimed, returned, qty, value, entries }] with entries
+ * [{ id, kind: 'claim' | 'return', date, qty, value, note, ref }], newest first.
+ */
+export function supplierClaimRows(supplierId, {
+  stockClaims = [], supplierReturns = [], purchaseBills = [], items = [],
+} = {}) {
+  const byItem = new Map();
+  const row = (itemId) => {
+    if (!byItem.has(itemId)) byItem.set(itemId, { itemId, claimed: 0, returned: 0, value: 0, entries: [] });
+    return byItem.get(itemId);
+  };
+  stockClaims.filter((c) => c.supplierId === supplierId).forEach((c) => {
+    const r = row(c.itemId);
+    r.claimed += Number(c.qty) || 0;
+    r.value += Number(c.value) || 0;
+    r.entries.push({
+      id: c.id, kind: 'claim', date: String(c.date || '').slice(0, 10), qty: Number(c.qty) || 0,
+      value: Number(c.value) || 0, note: c.note || '', ref: '',
+    });
+  });
+  supplierReturns.filter((x) => x.supplierId === supplierId).forEach((x) => {
+    const r = row(x.itemId);
+    r.returned += Number(x.qty) || 0;
+    r.value += Number(x.value) || 0;
+    r.entries.push({
+      id: x.id, kind: 'return', date: String(x.date || '').slice(0, 10), qty: Number(x.qty) || 0,
+      value: Number(x.value) || 0, note: x.note || '',
+      ref: purchaseBills.find((b) => b.id === x.purchaseBillId)?.purchaseNo || '',
+    });
+  });
+  return [...byItem.values()]
+    // Items deleted from the Items sheet are skipped: they would only show up as a nameless "Item".
+    .filter((r) => items.some((i) => i.id === r.itemId))
+    .map((r) => ({
+      ...r, claimed: r2(r.claimed), returned: r2(r.returned), qty: r2(r.claimed + r.returned),
+      value: r2(r.value),
+      entries: r.entries.sort((a, b) => b.date.localeCompare(a.date)),
+    }));
 }
 
 /**

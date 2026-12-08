@@ -48,6 +48,8 @@ function emptyDb() {
     oldSales: [],
     // Notes page: free-standing notes with a payment in/out. Read by nothing but that page.
     notes: [],
+    // Claim stock: damaged goods being claimed from a supplier (see calc.supplierClaimRows).
+    stockClaims: [],
     activityLog: [], users: [], partyLedgerLinks: [],
     // The buying side: suppliers, their purchase bills (lines live in
     // `purchases`), payments made to them and goods sent back to them.
@@ -132,7 +134,7 @@ export const SYNCED_KEYS = [
   'partyItemPrices', 'payments', 'returns', 'cheques', 'partyAdvances',
   'employeeTx', 'expenses', 'stockLoss',
   'suppliers', 'purchaseBills', 'supplierPayments', 'supplierReturns', 'investments', 'transfers', 'oldSales',
-  'sims', 'simTx', 'notes',
+  'sims', 'simTx', 'notes', 'stockClaims',
 ];
 
 /**
@@ -2756,6 +2758,39 @@ async function perform(action, payload = {}) {
       const i = (d.notes || []).findIndex((x) => x.id === payload.id);
       if (i < 0) throw new Error('Note not found');
       d.notes.splice(i, 1);
+      save();
+      return { ok: true };
+    }
+
+    /* ---------------- Claim stock ----------------
+       Damaged goods of a supplier moved to "Claim". Changes no stock and no money: the goods already left
+       the shelf as damaged. Deleting a claim puts the goods back on the supplier's Damaged list. */
+    case 'saveStockClaim': {
+      const v = payload;
+      const sup = d.suppliers.find((x) => x.id === v.supplierId);
+      if (!sup) throw new Error('Select a supplier');
+      const item = d.items.find((x) => x.id === v.itemId);
+      if (!item) throw new Error('Select an item');
+      const qty = Number(v.qty);
+      if (!(qty > 0)) throw new Error('Claim quantity must be greater than zero');
+      const rec = {
+        id: uid('clm'), supplierId: v.supplierId, itemId: v.itemId, qty: r2(qty), value: r2(v.value),
+        date: /^\d{4}-\d{2}-\d{2}$/.test(String(v.date || '')) ? v.date : todayISO(),
+        note: v.note || '', createdAt: new Date().toISOString(), createdBy: sessionUser(d)?.username || '',
+      };
+      d.stockClaims = d.stockClaims || [];
+      d.stockClaims.push(rec);
+      logActivity(d, 'stockClaim', rec.id, 'create', `Claim: ${rec.qty} × ${item.name} from ${sup.name}`);
+      save();
+      return rec;
+    }
+
+    case 'deleteStockClaim': {
+      const i = (d.stockClaims || []).findIndex((x) => x.id === payload.id);
+      if (i < 0) throw new Error('Claim not found');
+      const c = d.stockClaims[i];
+      d.stockClaims.splice(i, 1);
+      logActivity(d, 'stockClaim', c.id, 'delete', `Removed claim of ${c.qty} (back to Damaged)`, c, null);
       save();
       return { ok: true };
     }

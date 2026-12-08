@@ -182,6 +182,7 @@ const OPTIMISTIC = new Set([
   // once as a failed save) instead of quietly dropping the customer, profit or charges.
   'saveTransferService', 'saveBalanceService',
   'saveNote', 'deleteNote',
+  'saveStockClaim', 'deleteStockClaim',
   'saveSettings',
 ]);
 
@@ -631,6 +632,10 @@ export const api = {
   // Notes page — shared by every user, stored in the Sheet's "Notes" tab. Not used by any other page or report.
   saveNote:         (n)         => call('saveNote', n),
   deleteNote:       (id)        => call('deleteNote', { id }),
+
+  // Claim stock — damaged goods moved to "Claim" on a supplier's page. Changes no stock and no money.
+  saveStockClaim:   (c)         => call('saveStockClaim', c),
+  deleteStockClaim: (id)        => call('deleteStockClaim', { id }),
 
   // Investments — money put into the business (counts as money in, like an opening balance)
   saveInvestment:   (i)         => call('saveInvestment', i),
