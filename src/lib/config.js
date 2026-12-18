@@ -27,10 +27,13 @@ export const IS_DESKTOP =
 const SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbzFVxymRYRcDrhlFxGnBTBeBkhyvmk0q3yXOxriI0u0OHZ-vMi3oSCduG3KScETiq-R/exec';
 
-// Subscription control. See admin-dashboard/SETUP.md: deploy the license server, add this shop as a
-// client in the Admin Dashboard, then paste the two values here and rebuild.
-const LICENSE_URL = '';
-const LICENSE_CLIENT_ID = '';
+// Subscription control. The license server is a standalone Apps Script Web App (see
+// scratchpad/license-server.gs); it answers { found, locked, expiresAt, warnDays, ... } for the
+// Client ID below. To stop or reopen this shop: open that Apps Script project, flip `locked` for
+// this Client ID, then Deploy -> Manage deployments -> pencil -> Version: New version -> Deploy.
+const LICENSE_URL =
+  'https://script.google.com/macros/s/AKfycbzv39-rC09806VULB8p4FSgz_oTHYpcaWvjPIbQYBe7ek6UpG5Ap7SVCEiXb7dnd2mE/exec';
+const LICENSE_CLIENT_ID = 'expertwebs-clientA';
 
 // Google Sheets sync login. Leave both empty to keep offline-first sync off.
 // Anything written here is compiled into the program, so anyone who has the
