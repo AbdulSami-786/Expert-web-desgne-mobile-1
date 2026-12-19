@@ -32,7 +32,7 @@ const SCRIPT_URL =
 // Client ID below. To stop or reopen this shop: open that Apps Script project, flip `locked` for
 // this Client ID, then Deploy -> Manage deployments -> pencil -> Version: New version -> Deploy.
 const LICENSE_URL =
-  'https://script.google.com/macros/s/AKfycbzjzGP5eHgjrm3pH_y__XXQL_6R_86F4cNeh3XHdmJFHAio1nkTKvfNGycC6Z49hvMX/exec';
+  'https://script.google.com/macros/s/AKfycbxZ12ncXYKddk_SlMSjdoO6ybzOxD2Xou_kjc94hFNESgeMZ6eh7D7KvSvRKCKTOt_N/exec';
 const LICENSE_CLIENT_ID = 'expertwebs-clientA';
 
 // Google Sheets sync login. Leave both empty to keep offline-first sync off.
