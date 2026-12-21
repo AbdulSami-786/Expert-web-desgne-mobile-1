@@ -25,7 +25,7 @@ export const IS_DESKTOP =
 // Open this link in a browser: it must show version 1.17.0 and list "notes", "lossSupplier", "transferService", "mobileBalance", "bulkCleanup", "addOldSales" and "deleteAsset" among the features. If it shows an older version the Sheet script is still the old Code.gs: paste apps-script/Code.gs into Apps Script and deploy a NEW version first.
 // (The previous customer's deployment URLs were removed from here so the two shops cannot be mixed up.)
 const SCRIPT_URL =
-  'https://script.google.com/macros/s/AKfycbxxiZ4XfX_f31s0Vkw7EEVG4CmuZRqUhx_Whps4E9dfaiH0c7YYLcHY6AADYJJ7OE_j/exec';
+  'https://script.google.com/macros/s/AKfycbwMhLIzdqkRAWMxUkRSHCq5vMylRZzjUD4740pJoQ12lXqJcg8r5pwAACpcYjEhxbMP/exec';
 
 // Subscription control. The license server is a standalone Apps Script Web App (see
 // scratchpad/license-server.gs); it answers { found, locked, expiresAt, warnDays, ... } for the
