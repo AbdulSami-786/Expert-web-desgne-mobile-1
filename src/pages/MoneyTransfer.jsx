@@ -71,7 +71,7 @@ export default function MoneyTransfer() {
   const onExcel = () => {
     exportExcel('EasypaisaJazzCash',
       ['Date', 'Bill', 'Customer', 'Phone', 'From', 'To', 'Amount', 'Profit', 'Charges paid', 'Customer pays', 'Still due', 'Status', 'Note'],
-      rows.map((r) => [fmtDate(r.date), r.billNo, r.party, r.phone, r.from, r.to, r.amount.toFixed(2),
+      rows.map((r) => [fmtDate(r.date), r.billNo, r.party, r.phone, r.from, r.to || 'Receiver', r.amount.toFixed(2),
         r.profit.toFixed(2), r.fee.toFixed(2), r.total.toFixed(2), r.voided ? '' : r.due.toFixed(2),
         r.voided ? 'deleted' : r.status, r.note]),
       [`${settings.shopName} — Easypaisa / JazzCash`, `Profit: ${money(totals.profit)}`]);
@@ -123,7 +123,7 @@ export default function MoneyTransfer() {
                         <div style={{ fontWeight: 600 }}>{r.party}</div>
                         {r.phone && <div className="small muted">{r.phone}</div>}
                       </td>
-                      <td className="nowrap">{r.from} → {r.to}</td>
+                      <td className="nowrap">{r.from} → {r.to || 'Receiver'}</td>
                       <td className="r"><Money value={r.amount} /></td>
                       <td className="r"><span className="money pos">{money(r.profit)}</span></td>
                       <td className="r">{r.fee > 0 ? <Money value={r.fee} /> : <span className="muted">—</span>}</td>
@@ -159,7 +159,7 @@ export default function MoneyTransfer() {
                   </div>
                   <div className="meta">
                     <span>{fmtDate(r.date)}</span>
-                    <span>{r.from} → {r.to}</span>
+                    <span>{r.from} → {r.to || 'Receiver'}</span>
                     <span>Amount {money(r.amount)}</span>
                     <span style={{ color: 'var(--success)' }}>Profit {money(r.profit)}</span>
                     <span className="spacer" />
@@ -175,7 +175,7 @@ export default function MoneyTransfer() {
 
       <Confirm open={Boolean(undoing)} danger title="Delete this transfer?"
                message={undoing
-                 ? `${money(undoing.amount)} from ${undoing.from} to ${undoing.to} for ${undoing.party}. `
+                 ? `${money(undoing.amount)} from ${undoing.from}${undoing.to ? ` to ${undoing.to}` : ''} for ${undoing.party}. `
                    + 'The money goes back to the account it came from, and the customer’s bill is cancelled. '
                    + 'If the customer already paid on it, reverse that payment first.'
                  : ''}

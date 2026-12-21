@@ -1180,7 +1180,7 @@ export function accountLedger(method, {
       rows.push({
         id: `${t.id}-${leaving ? 'out' : 'in'}`, date: t.date, direction: leaving ? 'out' : 'in',
         amount: r2(t.amount),
-        desc: `${leaving ? `Transfer to ${t.toMethod}` : `Transfer from ${t.fromMethod}`}${t.note ? ` — ${t.note}` : ''}`,
+        desc: `${leaving ? `Transfer to ${t.toMethod || 'customer receiver'}` : `Transfer from ${t.fromMethod}`}${t.note ? ` — ${t.note}` : ''}`,
         relatedType: 'transfer', relatedId: t.id,
       });
     });

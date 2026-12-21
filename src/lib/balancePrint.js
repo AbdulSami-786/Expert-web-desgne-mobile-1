@@ -65,7 +65,7 @@ export function printSavedTransferBill(data, settings, row) {
     bill,
     party: data.parties.find((p) => p.id === bill.partyId),
     settings,
-    lineName: `Money Transfer — ${row.from} to ${row.to}`,
+    lineName: `Money Transfer — ${row.from}${row.to ? ` to ${row.to}` : ''}`,
     total: row.total,
     paid: row.paid,
     payments: paymentsOf(data, bill.id),

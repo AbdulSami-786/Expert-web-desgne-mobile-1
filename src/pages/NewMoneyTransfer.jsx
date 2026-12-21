@@ -1,12 +1,13 @@
 // New Easypaisa / JazzCash transfer — a full page, like New Bill.
 //
-// Money moves from one of the shop's accounts to another (e.g. Cash → Easypaisa). It is also a bill for the
-// customer — the amount moved plus our profit — so it shows in their ledger. Charges paid to the vendor leave
-// the "from" account as an expense and come off the profit.
+// Money is sent from one of the shop's accounts (e.g. Easypaisa) to the customer's receiver. It is also a bill for
+// the customer — the amount sent plus our profit — so it shows in their ledger, and what the customer pays is
+// recorded in the Payment step. Charges paid to the vendor leave the "from" account as an expense and come off
+// the profit.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Printer, ArrowRightLeft, ArrowRight } from 'lucide-react';
+import { Printer, ArrowRightLeft } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import api from '../lib/api';
 import { Button, Field, Input, Textarea, Modal, TypeAhead } from '../components/ui';
@@ -29,7 +30,7 @@ export default function NewMoneyTransfer() {
   const choices = methods.filter((m) => m !== 'Cheque');
 
   const [f, setF] = useState(() => ({
-    partyId: '', from: choices[0] || 'Cash', to: choices.find((m) => m !== (choices[0] || 'Cash')) || '',
+    partyId: '', from: choices[0] || 'Cash',
     amount: '', profit: '', fee: '', date: todayISO(), note: '',
     received: '', method: choices[0] || 'Cash',
     dueDate: addDays(todayISO(), settings.defaultCreditDays),
@@ -45,7 +46,6 @@ export default function NewMoneyTransfer() {
   const balanceOf = (m) => balances.find((b) => b.method === m)?.balance ?? 0;
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const put = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
-  const swap = () => setF((x) => ({ ...x, from: x.to, to: x.from }));
   const amount = r2(f.amount);
   const profit = r2(f.profit);
   const fee = r2(f.fee);
@@ -67,13 +67,11 @@ export default function NewMoneyTransfer() {
   // What the customer hands over in the same account is there to be sent on.
   const usable = r2(available + (received > 0 && f.method === f.from ? received : 0));
   const fromAfter = r2(available - amount - fee + (f.method === f.from ? received : 0));
-  const toAfter = r2(balanceOf(f.to) + amount + (f.method === f.to ? received : 0));
 
   let problem = '';
-  if (f.from === f.to) problem = 'Choose two different accounts.';
-  else if (amount + fee > usable + 0.004) problem = `${f.from} only has ${money(usable)}.`;
+  if (amount + fee > usable + 0.004) problem = `${f.from} only has ${money(usable)}.`;
   else if (received > total + 0.004) problem = `Amount received cannot be more than ${money(total)}.`;
-  const valid = Boolean(f.partyId) && amount > 0 && profit >= 0 && fee >= 0 && Boolean(f.from) && Boolean(f.to) && !problem;
+  const valid = Boolean(f.partyId) && amount > 0 && profit >= 0 && fee >= 0 && Boolean(f.from) && !problem;
   const outdated = support.state === 'old';
 
   // print = true: also print the bill on the receipt once it is saved ("Save & Print").
@@ -82,11 +80,11 @@ export default function NewMoneyTransfer() {
     setBusy(true);
     try {
       const rec = await mutate(() => api.saveTransferService({
-        fromMethod: f.from, toMethod: f.to, amount, profit, vendorFee: fee, date: f.date, note: f.note.trim(),
+        fromMethod: f.from, toMethod: '', amount, profit, vendorFee: fee, date: f.date, note: f.note.trim(),
         partyId: f.partyId, paidAmount: received, method: received > 0 ? f.method : '',
         dueDate: credit > 0.004 ? f.dueDate : '',
       }));
-      toast(`${money(amount)} moved from ${f.from} to ${f.to}`, 'success');
+      toast(`${money(amount)} sent from ${f.from}`, 'success');
       if (print && rec) {
         // The bill was just made: wait (briefly) for the refreshed data to hold it, then print the same
         // receipt the list prints.
@@ -101,19 +99,10 @@ export default function NewMoneyTransfer() {
     } catch { /* toast shown */ } finally { setBusy(false); }
   };
 
-  const accountTiles = (selected, other, key) => (
-    <div className="svc-tiles one">
-      {choices.map((m) => (
-        <Tile key={m} on={selected === m} disabled={other === m} title={m} sub={key === 'from' ? 'Money leaves' : 'Money arrives'}
-              bal={balanceOf(m)} low={balanceOf(m) <= 0} onClick={() => put(key)(m)} />
-      ))}
-    </div>
-  );
-
   return (
     <>
       <SvcHero icon={ArrowRightLeft} title="New Transfer"
-               subtitle="Move money between your accounts for a customer — a bill is made for them"
+               subtitle="Send money for a customer — a bill is made for them"
                onBack={() => nav('/money-transfer')} backLabel="Easypaisa / JazzCash" total={total} />
 
       {outdated && <OutdatedBackend what="money transfers for customers" onRecheck={support.recheck} />}
@@ -129,26 +118,19 @@ export default function NewMoneyTransfer() {
             <CustomerCard party={party} due={owes} />
           </SvcStep>
 
-          <SvcStep n="2" title="Move money" hint="Cut from one account, added to the other">
-            <div className="svc-flow">
-              <div>
-                <span className="svc-lbl">From</span>
-                {accountTiles(f.from, f.to, 'from')}
-              </div>
-              <button type="button" className="svc-flow-mid" onClick={swap} title="Swap accounts">
-                <ArrowRight size={18} />
-              </button>
-              <div>
-                <span className="svc-lbl">To</span>
-                {accountTiles(f.to, f.from, 'to')}
-              </div>
+          <SvcStep n="2" title="Send from" hint="The money is cut from this account">
+            <div className="svc-tiles">
+              {choices.map((m) => (
+                <Tile key={m} on={f.from === m} title={m} sub="Money leaves"
+                      bal={balanceOf(m)} low={balanceOf(m) <= 0} onClick={() => put('from')(m)} />
+              ))}
             </div>
           </SvcStep>
 
           <SvcStep n="3" title="Amount">
             <div className="svc-two">
               <div>
-                <span className="svc-lbl">Amount to transfer</span>
+                <span className="svc-lbl">Amount to send</span>
                 <AmountInput value={f.amount} onChange={set('amount')} />
                 <QuickChips values={[500, 1000, 2000, 5000, 10000]} current={f.amount} onPick={put('amount')} />
               </div>
@@ -192,7 +174,7 @@ export default function NewMoneyTransfer() {
               <Field label="Date"><Input type="date" value={f.date} onChange={set('date')} /></Field>
               <Field label="Other details">
                 <Textarea value={f.note} onChange={set('note')} rows={1}
-                          placeholder="Optional — receiver's name or number, reference" />
+                          placeholder="Receiver's name or number, reference" />
               </Field>
             </div>
           </SvcStep>
@@ -206,7 +188,7 @@ export default function NewMoneyTransfer() {
               <div className="s">{party ? party.name : 'Choose a customer'}</div>
             </div>
             <div className="svc-sum-body">
-              <SumRow label={`Moved ${f.from} → ${f.to}`} value={money(amount)} />
+              <SumRow label={`Sent from ${f.from}`} value={money(amount)} />
               <SumRow label="Our profit" value={money(profit)} tone="pos" />
               <SumRow label="Charges we pay" value={money(fee)} />
               <SumRow label="Profit after charges" value={money(r2(profit - fee))} tone={profit - fee < 0 ? 'neg' : 'pos'} />
@@ -214,7 +196,6 @@ export default function NewMoneyTransfer() {
               <SumRow label="Left to collect" value={money(credit)} tone={credit > 0.004 ? 'neg' : ''} />
               <CreditBox credit={credit} dueDate={f.dueDate} warning={warning} party={party} />
               <SumRow hr label={`${f.from} after`} value={money(fromAfter)} tone={fromAfter < 0 ? 'neg' : ''} />
-              <SumRow label={`${f.to} after`} value={money(toAfter)} />
             </div>
             <div className="svc-sum-foot">
               {problem && amount > 0 && <div className="svc-problem">{problem}</div>}

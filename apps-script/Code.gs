@@ -4873,8 +4873,9 @@ function deleteInvestment(p) {
 function saveTransfer(p) {
   return withLock(function () {
     if (!(Number(p.amount) > 0)) fail('Enter a transfer amount greater than zero');
-    if (!p.fromMethod || !p.toMethod) fail('Choose the account to move the money from and to');
-    if (p.fromMethod === p.toMethod) fail('Choose two different accounts');
+    // For a customer the money goes to THEIR receiver, so no second account of the shop is needed.
+    if (!p.fromMethod || (!p.toMethod && !p.partyId)) fail('Choose the account to move the money from and to');
+    if (p.toMethod && p.fromMethod === p.toMethod) fail('Choose two different accounts');
     var amount = r2(p.amount);
     var profit = r2(p.profit);
     var fee = r2(p.vendorFee);
@@ -4893,7 +4894,7 @@ function saveTransfer(p) {
     var rec = {
       id: uid('trf'),
       fromMethod: p.fromMethod,
-      toMethod: p.toMethod,
+      toMethod: p.toMethod || '',
       amount: amount,
       date: p.date || todayISO(),
       note: p.note || '',
@@ -4906,7 +4907,7 @@ function saveTransfer(p) {
     if (fee > 0) {
       var exp = {
         id: uid('exp'), category: 'Transfer Charges', amount: fee, date: rec.date,
-        note: 'Charges on transfer ' + rec.fromMethod + ' to ' + rec.toMethod, method: rec.fromMethod,
+        note: 'Charges on transfer ' + rec.fromMethod + (rec.toMethod ? ' to ' + rec.toMethod : ''), method: rec.fromMethod,
         linkedStockLossId: '', linkedTransferId: rec.id
       };
       appendRow('Expenses', exp);
@@ -4917,14 +4918,14 @@ function saveTransfer(p) {
       bill = createServiceBill({
         party: party, itemId: 'itm_moneytransfer', itemName: 'Money Transfer', total: total, cost: amount,
         date: rec.date,
-        note: 'Money transfer — ' + rec.fromMethod + ' to ' + rec.toMethod + (rec.note ? ' — ' + rec.note : ''),
+        note: 'Money transfer — ' + rec.fromMethod + (rec.toMethod ? ' to ' + rec.toMethod : '') + (rec.note ? ' — ' + rec.note : ''),
         paid: paid, method: p.method, payNote: 'Money transfer', dueDate: p.dueDate
       });
       rec.billId = bill.id;
     }
     appendRow('Transfers', rec);
     logActivity('transfer', rec.id, 'create',
-      'Transfer ' + rec.amount + ' from ' + rec.fromMethod + ' to ' + rec.toMethod +
+      'Transfer ' + rec.amount + ' from ' + rec.fromMethod + (rec.toMethod ? ' to ' + rec.toMethod : '') +
       (party ? ' for ' + party.name + ' (profit ' + profit + ', bill ' + bill.billNo + ')' : '') +
       (fee > 0 ? ', vendor charges ' + fee : ''));
     return rec;
@@ -4958,7 +4959,7 @@ function deleteTransfer(p) {
     });
     deleteRowById('Transfers', p.id);
     logActivity('transfer', p.id, 'delete',
-      'Deleted transfer of ' + t.amount + ' (' + t.fromMethod + ' to ' + t.toMethod + ')', t, null);
+      'Deleted transfer of ' + t.amount + ' (' + t.fromMethod + (t.toMethod ? ' to ' + t.toMethod : '') + ')', t, null);
     return { ok: true };
   });
 }

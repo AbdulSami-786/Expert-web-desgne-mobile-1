@@ -166,7 +166,7 @@ export default function Accounts() {
                     <tr key={t.id}>
                       <td className="nowrap">{fmtDate(t.date)}</td>
                       <td style={{ fontWeight: 600 }}>{t.fromMethod}</td>
-                      <td style={{ fontWeight: 600 }}>{t.toMethod}</td>
+                      <td style={{ fontWeight: 600 }}>{t.toMethod || 'Receiver'}</td>
                       <td className="small muted">{t.note || '—'}</td>
                       <td className="r strong"><Money value={t.amount} /></td>
                       <td>
@@ -191,7 +191,7 @@ export default function Accounts() {
 
       <Confirm open={Boolean(undoing)} title="Delete this transfer?" danger confirmLabel="Delete"
                message={undoing
-                 ? `${money(undoing.amount)} goes back to ${undoing.fromMethod} and leaves ${undoing.toMethod}.`
+                 ? `${money(undoing.amount)} goes back to ${undoing.fromMethod}${undoing.toMethod ? ` and leaves ${undoing.toMethod}` : ''}.`
                  : ''}
                onConfirm={doUndo} onCancel={() => setUndoing(null)} />
     </>

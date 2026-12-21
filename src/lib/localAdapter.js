@@ -2828,8 +2828,10 @@ async function perform(action, payload = {}) {
     case 'saveTransferService': {
       const t = payload;
       if (!(Number(t.amount) > 0)) throw new Error('Enter a transfer amount greater than zero');
-      if (!t.fromMethod || !t.toMethod) throw new Error('Choose the account to move the money from and to');
-      if (t.fromMethod === t.toMethod) throw new Error('Choose two different accounts');
+      // For a customer the money goes to THEIR receiver, so no second account of the shop is needed.
+      const forCustomer = Boolean(t.partyId);
+      if (!t.fromMethod || (!t.toMethod && !forCustomer)) throw new Error('Choose the account to move the money from and to');
+      if (t.toMethod && t.fromMethod === t.toMethod) throw new Error('Choose two different accounts');
       const amount = r2(t.amount);
       const profit = r2(t.profit);
       const fee = r2(t.vendorFee);
@@ -2847,7 +2849,7 @@ async function perform(action, payload = {}) {
       }
 
       const rec = {
-        id: uid('trf'), fromMethod: t.fromMethod, toMethod: t.toMethod, amount,
+        id: uid('trf'), fromMethod: t.fromMethod, toMethod: t.toMethod || '', amount,
         date: t.date || todayISO(), note: t.note || '',
         profit, vendorFee: fee, partyId: party ? party.id : '', billId: '', expenseId: '',
       };
@@ -2856,7 +2858,7 @@ async function perform(action, payload = {}) {
       if (fee > 0) {
         const exp = {
           id: uid('exp'), category: 'Transfer Charges', amount: fee, date: rec.date,
-          note: `Charges on transfer ${rec.fromMethod} to ${rec.toMethod}`, method: rec.fromMethod,
+          note: `Charges on transfer ${rec.fromMethod}${rec.toMethod ? ` to ${rec.toMethod}` : ''}`, method: rec.fromMethod,
           linkedStockLossId: '', linkedTransferId: rec.id,
         };
         d.expenses.push(exp);
@@ -2865,14 +2867,14 @@ async function perform(action, payload = {}) {
       if (party) {
         const bill = createServiceBill(d, {
           party, itemId: TRANSFER_ITEM_ID, itemName: 'Money Transfer', total, cost: amount, date: rec.date,
-          note: `Money transfer — ${rec.fromMethod} to ${rec.toMethod}${rec.note ? ` — ${rec.note}` : ''}`,
+          note: `Money transfer — ${rec.fromMethod}${rec.toMethod ? ` to ${rec.toMethod}` : ''}${rec.note ? ` — ${rec.note}` : ''}`,
           paid, method: t.method, payNote: 'Money transfer', dueDate: t.dueDate,
         });
         rec.billId = bill.id;
       }
       d.transfers.push(rec);
       logActivity(d, 'transfer', rec.id, 'create',
-        `Transfer ${rec.amount} from ${rec.fromMethod} to ${rec.toMethod}`
+        `Transfer ${rec.amount} from ${rec.fromMethod}${rec.toMethod ? ` to ${rec.toMethod}` : ''}`
         + (party ? ` for ${party.name} (profit ${profit}, bill ${d.bills.find((b) => b.id === rec.billId)?.billNo})` : '')
         + (fee > 0 ? `, vendor charges ${fee}` : ''));
       save();
@@ -2902,7 +2904,7 @@ async function perform(action, payload = {}) {
       d.expenses = d.expenses.filter((x) => x.linkedTransferId !== trf.id && x.id !== trf.expenseId);
       d.transfers.splice(i, 1);
       logActivity(d, 'transfer', trf.id, 'delete',
-        `Deleted transfer of ${trf.amount} (${trf.fromMethod} to ${trf.toMethod})`, trf, null);
+        `Deleted transfer of ${trf.amount} (${trf.fromMethod}${trf.toMethod ? ` to ${trf.toMethod}` : ''})`, trf, null);
       save();
       return { ok: true };
     }
